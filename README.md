@@ -1,0 +1,90 @@
+# Socratic Tutor
+
+A local learning workspace for Jane Street’s Socratic Tutor skill. Choose a topic, answer one question at a time, and return to the same question and skill map after closing the browser. Your topic history also informs which prerequisites and adjacent topics appear on the dashboard.
+
+## Run on Ronin
+
+On Ronin the dependencies are installed. Choose **Start Tutor** in T3 Code or run `npm start` in the project. If the tutor is already running, the command prints its address.
+
+For a fresh checkout use Node.js 22.13 or newer. This project was tested with Node.js 22.23.4.
+
+```sh
+cd /home/moshi/.t3/projects/socratic-tutor
+npm ci
+npm start
+```
+
+Open **http://127.0.0.1:4317** on Ronin. The T3 Code project also has **Start Tutor** and **Test Tutor** scripts. For a browser on another machine, run the following in a terminal on that machine and keep the tunnel open.
+
+```sh
+ssh -N -L 4317:127.0.0.1:4317 ronin
+```
+
+Then open the same address in that browser. Use your usual SSH hostname if it differs from the example. `TUTOR_PORT` overrides the port. `TUTOR_DB` overrides the SQLite file, which defaults to `.data/tutor.sqlite` in the project root. Stop the process with Ctrl+C when finished.
+
+## Try a lesson
+
+1. Drag the slope slider on the new-topic page. Choose **Open offline demo** to try Linear functions with numeric answers and coordinate pairs.
+2. In the first question, try `The y-axis comes first.` or enter `(2, 3)`. Reload and verify the next question is still open. Finish all five diagnostic questions.
+3. Select **Build a linear model** in the map. Follow its prerequisite links, inspect the evidence for a skill, or choose it for practice. Open **Question options** to change difficulty or request help.
+4. If you reversed the axes, **Suggested next topics** will offer the coordinate plane. **Why this topic?** jumps to the saved exchange. Choosing the suggestion pre-fills a new topic for you to confirm.
+5. For open-ended tutoring, choose **New topic** and select an authenticated agent. Try `Reading and graphing linear functions from plotted points`. Choose the target, start the diagnostic, then switch agents before submitting an answer.
+
+## Live agents on Ronin
+
+| Provider | Interface and sign-in |
+| --- | --- |
+| Codex | Codex CLI 0.180.0. Uses the existing ChatGPT sign-in via `codex exec`. Structured output comes from `--output-schema`, with a thread ID from JSONL events. [Official Codex documentation](https://developers.openai.com/codex/non-interactive-mode) |
+| Claude Code | Claude Code 2.1.358. Uses the existing Claude subscription sign-in via `claude --print --output-format json --json-schema …`. The adapter reads `structured_output` and `session_id`. [Official headless documentation](https://code.claude.com/docs/en/headless) |
+
+Both use the CLI’s normal authentication. From the account running the server, check `codex login status` or `claude auth status` if an agent fails. Subscription usage and organization policy apply. The app has no API key settings. Its process passes prompts over stdin and uses fresh temporary working directories. Codex uses a read-only sandbox with its shell, web, plugins and subagents disabled. Claude uses an empty tool list, strict MCP configuration and empty local settings sources. Claude’s managed settings can still apply. Claude runs in safe mode. The application filters the child process environment and omits API key variables, unrelated tokens and parent agent session IDs. The status indicator checks only the sign-in command’s exit code, so a signed-in provider may still hit a usage limit.
+
+Choose another live provider from the Tutor panel before sending a response. The next successful turn saves the new provider and uses the same lesson state. Provider references are diagnostic identifiers. The app reconstructs context from SQLite for each invocation and uses ephemeral CLI sessions. Live providers receive the current lesson state, recent turns and the response for processing. The offline demo keeps processing on Ronin. The web server binds to loopback, validates the request host and origin, and assumes a single trusted local user. SQLite data is private to the server user by default and is stored without application-layer encryption.
+
+## Teaching and persistence
+
+- **Diagnostic and placement.** Four or five questions adapt to the reasoning in your answers. The grader assesses what you demonstrated without seeing the planned difficulty. Two distinct independent checks, including unaided recall, can confirm a level. A single strong answer leads to a confirmation question. Relevant details about other skills appear as linked evidence and help set the next challenge. Partial answers and untested skills remain unplaced. The percentage shows confirmed progress toward the target across all skills. The map links each skill to up to three earlier prerequisites.
+- **Practice.** Levels run from 0 to 5. Progress requires at least two independent checks, including an unaided recall check. Level 5 additionally requires evidence of edge-case reasoning and teach-back. The tutor asks one question at a time, narrows the question after a miss, and explains after two misses before retesting. Practice controls allow a hint, difficulty change, or a one-question answer override. Typing `show progress` brings the local map into focus.
+- **Review and assessment.** The scheduler interleaves due skills during practice and offers reviews on completed topics. The intervals are 1, 3, 7, 14 and 30 days. Active practice can also trigger a review after 4, 8, 16, 32 or 64 attempts. Completed topics use the calendar schedule. A failed recall lowers the skill and returns it to practice. After every skill meets the selected target, the final assessment requires one check per skill and one integrative problem. A missed check sends the learner back to practice.
+- **Recommendations.** Suggestions come from evidence in the learner’s actual answers and display the source topic and skill. The dashboard hides recommendations during diagnostics and final assessments, links each suggestion to a saved attempt, and filters existing topics. A learner chooses which to start. The separate topic status indicates when a topic has passed its assessment.
+- **Storage.** SQLite WAL stores structured topic snapshots and a revisioned turn history. Each successful turn atomically writes the new state and the turn record, including the question, learner response, grade/evidence, aid status, and provider references. Skill levels, misconceptions, open question, pending reviews and suggestions live in the snapshot. Revision checks reject stale writes and repeated request IDs are idempotent. Reloading the topic URL resumes the exact saved question. The browser watches in-flight work after a reload and stores unsent drafts in tab-scoped session storage. The lesson itself lives in the database.
+- **Browser.** The responsive interface uses native controls, accessible skill details, plain-text transcripts, interactive numeric plots with keyboard controls and a data table, and step diagrams. Both providers use the same JSON Schema contracts with local validation. Visuals use bounded data rendered with fixed DOM elements.
+
+## Verify
+
+```sh
+npm test
+npx playwright install chromium --only-shell
+npm run smoke
+npm run smoke -- --live
+npm run smoke -- --live --placement
+```
+
+The browser smoke test uses a temporary database and an ephemeral loopback port. Offline mode covers a mobile viewport, an interactive plot, a server restart and browser reload, diagnosis, history and choosing an evidence-backed suggestion. Live mode starts with Codex, reloads after a restart, submits a response using Claude Code, and checks both providers’ references and the saved evidence. Add `--placement` to reload mid-request, complete the live diagnostic, check the graph, and follow a recommendation back to the original response. Both live modes consume provider usage and use synthetic learner answers. Set `TUTOR_TEST_PRIMARY` and `TUTOR_TEST_ALTERNATE` to `codex` or `claude` to select the providers for the live test. On headless Linux, Chromium also needs graphical runtime libraries. An existing compatible Chromium can be supplied through `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
+
+On Ronin, Chromium and its additional runtime libraries are ready for `npm run smoke`. The test looks for Fedora libraries under the ignored `.data/chromium-libs` directory. To recreate that directory on Fedora Server without installing system packages, run the following after installing Chromium.
+
+```sh
+tutor_browser_libs=$(mktemp -d)
+(
+  cd "$tutor_browser_libs" || exit 1
+  dnf download atk.x86_64 at-spi2-atk.x86_64 at-spi2-core.x86_64 \
+    libXcomposite.x86_64 libXdamage.x86_64 libXrandr.x86_64 libXi.x86_64 alsa-lib.x86_64
+  for tutor_rpm in ./*.rpm; do
+    rpm2cpio "$tutor_rpm" | cpio -idmu --quiet '*/lib64/*'
+  done
+)
+install -d -m 700 .data/chromium-libs
+cp -a "$tutor_browser_libs"/usr/lib64/*.so.* .data/chromium-libs/
+npm run smoke
+```
+
+## Limits and next steps
+
+This is a single-user MVP with one in-flight turn per server. A provider grades the substance of an answer and writes the question. JSON Schema validates structure, while teaching quality, judgment and factual accuracy still depend on the model. Visuals appear when they fit the question. A normal live response uses two CLI calls, each with a 95-second timeout. A question that fails the single-question check gets one regeneration using the existing grade. A failed or interrupted turn keeps the last committed question open. Practical exercises are evaluated from pasted examples and code output. The scripted demo supports the independent target (4/5). Live lessons can switch between the two real providers. Lessons created before prerequisite links were available still load with their original skills and evidence. Only newly created maps have explicit dependency links.
+
+Useful next steps are to evaluate grades against a hand-scored set of answers, add an export of the learner’s data, and add further typed visualizations where the curriculum calls for them.
+
+## Attribution
+
+Jane Street Group, LLC’s `socratic-tutor` skill is vendored at revision `45a7e47ad18b692e0df94df5619bc38b482f3d51` under the MIT License. This project supplies the upstream teaching prompts with app-specific constraints and implements the app’s skill map and automatic save/resume flow. [Pinned upstream skill](https://github.com/janestreet/agent_skills/blob/45a7e47ad18b692e0df94df5619bc38b482f3d51/socratic-tutor/SKILL.md) · [Vendored license](vendor/jane-street/LICENSE.md)

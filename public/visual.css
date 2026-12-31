@@ -1,0 +1,67 @@
+figure.visual {
+  --graph-teal: #066c60;
+  --graph-orange: #c54a0c;
+  --graph-muted: #4a625e;
+  margin: 16px 0;
+  border: 1px solid #d5e3dd;
+  border-radius: 14px;
+  background: #fff;
+  color: #163530;
+  overflow-wrap: anywhere;
+  padding: clamp(12px, 2vw, 20px);
+  container-type: inline-size;
+}
+.visual figcaption { font-weight: 650; line-height: 1.35; }
+.visual .chart-label { color: var(--graph-muted); font-size: .8rem; font-weight: 600; margin-top: 12px; }
+.visual .chart-x { text-align: right; margin: 0; }
+.visual .tutor-chart { display: block; width: 100%; max-height: 285px; cursor: crosshair; touch-action: pan-y; user-select: none; }
+.visual .tutor-chart text { font: 12px system-ui,sans-serif; fill: var(--graph-muted); font-variant-numeric: tabular-nums; }
+.visual .chart-grid { stroke-width: 1; }
+.visual .chart-zero { stroke: #88a69e; }
+.visual .chart-rule { stroke: #dee9e5; }
+.visual .chart-guide { stroke: var(--graph-orange); stroke-dasharray: 4 4; stroke-width: 1.25; fill: none; }
+.visual .chart-series { fill: none; stroke: var(--graph-teal); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.visual .chart-marker { fill: white; stroke: var(--graph-teal); stroke-width: 2.5; }
+.visual .chart-selection { fill: var(--graph-orange); }
+.visual .chart-selection circle:first-child { opacity: .16; }
+.visual .chart-selection circle:last-child { stroke: white; stroke-width: 2; }
+.visual .plot-control {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 6px 10px;
+  background: #f1f7f4;
+  border-radius: 8px;
+  font-size: .82rem;
+  font-weight: 550;
+}
+.visual .plot-control input { flex: 1; width: 100%; min-width: 40px; margin: 0; min-height: 34px; accent-color: var(--graph-teal); cursor: pointer; }
+.visual .coordinates { font-size: .94rem; font-variant-numeric: tabular-nums; color: #a83f0a; font-weight: 700; }
+.visual .plot-values { margin-top: 8px; color: var(--graph-teal); font-size: .82rem; }
+.visual .plot-values summary { cursor: pointer; font-weight: 600; padding: 3px 0; }
+.visual .plot-values table { width: 100%; color: #153a35; border-collapse: collapse; font-variant-numeric: tabular-nums; table-layout: fixed; }
+.visual .plot-values th, .visual .plot-values td { padding: 4px 8px; text-align: right; border-bottom: 1px solid #e1ece7; }
+.visual .plot-values .current-point { background: #fff2e7; color: #943809; font-weight: 650; }
+.visual .visual-description { margin: 8px 0 0; color: var(--graph-muted); font-size: .86rem; line-height: 1.5; }
+.visual .step-diagram { display: flex; align-items: stretch; list-style: none; padding: 0; margin: 16px 0; }
+.visual .step-diagram li { flex: 1; display: flex; align-items: center; gap: 5px; font-size: .88rem; font-weight: 550; text-align: center; color: #135a50; }
+.visual .step-diagram li + li::before { content: '→'; margin-left: 5px; color: var(--graph-teal); }
+.visual .step-diagram span { flex: 1; padding: 10px; background: #e8f4ef; border-radius: 8px; border: 1px solid #d6e9df; }
+.visual .step-diagram li:last-child span { color: #943809; background: #fff3e9; border-color: #f9d6bd; }
+@container (max-width: 420px) {
+  .visual .tutor-chart text { font-size: 14px; }
+  .visual .plot-control { flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; }
+  .visual .plot-control input { order: 1; flex-basis: 100%; }
+}
+@container (max-width: 520px) {
+  .visual .step-diagram { flex-direction: column; }
+  .visual .step-diagram li { flex-direction: column; align-items: stretch; gap: 0; }
+  .visual .step-diagram li + li::before { content: '↓'; margin: 0; }
+  .visual .step-diagram span { padding: 7px; }
+}
+@container (min-width: 521px) {
+  .visual .step-diagram.stacked { flex-direction: column; }
+  .visual .step-diagram.stacked li { flex-direction: column; align-items: stretch; gap: 0; }
+  .visual .step-diagram.stacked li + li::before { content: '↓'; margin: 0; }
+}

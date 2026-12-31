@@ -1,0 +1,13 @@
+{
+  "name": "socratic-tutor",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "smoke": "node --disable-warning=ExperimentalWarning test/smoke.js"
+  },
+  "dependencies": { "ajv": "8.21.0" },
+  "devDependencies": { "playwright": "1.66.1" }
+}

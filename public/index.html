@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Socratic Tutor</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/map.css">
+  <link rel="stylesheet" href="/visual.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap">
+      <a href="#" class="brand"><span class="emblem" aria-hidden="true">∴</span>Socratic Tutor</a>
+      <nav aria-label="Workspace">
+        <a id="home" href="#">Overview</a>
+        <a id="reviews" href="#reviews">Reviews <span id="count"></span></a>
+      </nav>
+      <a class="button primary" href="#new">+ New topic</a>
+    </div>
+  </header>
+  <main id="main" tabindex="-1" class="wrap">
+    <div id="notice" role="alert" hidden></div>
+    <div id="working" role="status" class="sr-only"></div>
+    <div id="screen" aria-busy="true"></div>
+  </main>
+  <footer class="wrap">
+    <details>
+      <summary>Local storage &amp; agents</summary>
+      <p>Progress lives in SQLite on this machine. Live lessons send your topic, response and recent history to the selected provider using its signed-in CLI. The demo runs offline.</p>
+      <p id="providers" aria-live="polite">Checking local sign-ins…</p>
+    </details>
+    <span>Teaching method by Jane Street</span>
+  </footer>
+</body>
+</html>
