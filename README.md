@@ -4,7 +4,7 @@ A local learning workspace for Jane Street’s Socratic Tutor skill. Choose a to
 
 ## Deploy locally
 
-These steps set the tutor up on a Linux or macOS machine. You need Git, access to this private repository, and Node.js 22.13 or newer. There is no build step.
+These steps set the tutor up on a Linux or macOS machine. You need Git and Node.js 22.13 or newer. The project was tested with Node.js 22.23.4. There is no build step.
 
 1. Clone the repository and install the runtime dependencies. Copy the clone URL from the repository’s **Code** button.
 
@@ -29,16 +29,26 @@ These steps set the tutor up on a Linux or macOS machine. You need Git, access t
    npm start
    ```
 
+   If the tutor is already running, the command prints its address. Press Ctrl+C to stop it.
+
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `TUTOR_PORT` | `4317` | Port on `127.0.0.1` |
 | `TUTOR_DB` | `.data/tutor.sqlite` | SQLite file, relative to the project directory |
 
-For example, `TUTOR_PORT=8080 npm start`. The server has no login and listens only on loopback. To reach it from another machine, use an SSH tunnel like the one in the next section.
+For example, `TUTOR_PORT=8080 npm start`. The server has no login and listens only on loopback.
+
+### Open it from another machine
+
+Run this on the machine with the browser, replacing `<tutor-host>` with the SSH hostname of the machine running the tutor. Keep the tunnel open and visit **http://127.0.0.1:4317**.
+
+```sh
+ssh -N -L 4317:127.0.0.1:4317 <tutor-host>
+```
 
 ### Keep it running with systemd
 
-On Linux, a user service can start the tutor when you log in and restart it after a crash. Run this from the project directory. It records the current project path and `PATH`, so run it again if the project, Node.js or the agent CLIs move. On Ronin, skip this section: **Restart Tutor** already manages a temporary service with the same name.
+On Linux, a user service can start the tutor when you log in and restart it after a crash. Run this from the project directory. It records the current project path and `PATH`, so run it again if the project, Node.js or the agent CLIs move.
 
 ```sh
 mkdir -p ~/.config/systemd/user
@@ -72,26 +82,6 @@ Then restart the tutor with `systemctl --user restart socratic-tutor`, or stop i
 
 Lessons and the learning profile live in `.data/`, which Git ignores. Stop the tutor before copying that directory to a backup or another machine, so that the copy is consistent.
 
-## Run on Ronin
-
-On Ronin the dependencies are installed. Choose **Start Tutor** in T3 Code or run `npm start` in the project. If the tutor is already running, the command prints its address.
-
-For a fresh checkout use Node.js 22.13 or newer. This project was tested with Node.js 22.23.4.
-
-```sh
-cd /home/moshi/.t3/projects/socratic-tutor
-npm ci
-npm start
-```
-
-Open **http://127.0.0.1:4317** on Ronin. The T3 Code project also has **Start Tutor**, **Restart Tutor** and **Test Tutor** scripts. **Restart Tutor** runs the tutor as the `socratic-tutor` systemd user service and picks up code changes. For a browser on another machine, run the following in a terminal on that machine and keep the tunnel open.
-
-```sh
-ssh -N -L 4317:127.0.0.1:4317 ronin
-```
-
-Then open the same address in that browser. Use your usual SSH hostname if it differs from the example. `TUTOR_PORT` overrides the port. `TUTOR_DB` overrides the SQLite file, which defaults to `.data/tutor.sqlite` in the project root. Stop the process with Ctrl+C when finished.
-
 ## Try a lesson
 
 1. Drag the slope slider on the new-topic page. Choose **Open offline demo** to try Linear functions with numeric answers and coordinate pairs.
@@ -100,16 +90,16 @@ Then open the same address in that browser. Use your usual SSH hostname if it di
 4. If you reversed the axes, **Suggested next topics** will offer the coordinate plane. **Why this topic?** jumps to the saved exchange. Choosing the suggestion pre-fills a new topic for you to confirm.
 5. For open-ended tutoring, choose **New topic** and select an authenticated agent. Try `Reading and graphing linear functions from plotted points`. Choose the target, start the diagnostic, then switch agents or models before submitting an answer.
 
-## Live agents on Ronin
+## Live agents
 
 | Provider | Interface and sign-in |
 | --- | --- |
-| Codex | Codex CLI 0.180.0. Uses the existing ChatGPT sign-in via `codex exec`. Structured output comes from `--output-schema`, with a thread ID from JSONL events. [Official Codex documentation](https://developers.openai.com/codex/non-interactive-mode) |
-| Claude Code | Claude Code 2.1.358. Uses the existing Claude subscription sign-in via `claude --print --output-format json --json-schema …`. The adapter reads `structured_output` and `session_id`. [Official headless documentation](https://code.claude.com/docs/en/headless) |
+| Codex | Tested with Codex CLI 0.180.0. Uses the existing ChatGPT sign-in via `codex exec`. Structured output comes from `--output-schema`, with a thread ID from JSONL events. [Official Codex documentation](https://developers.openai.com/codex/non-interactive-mode) |
+| Claude Code | Tested with Claude Code 2.1.358. Uses the existing Claude subscription sign-in via `claude --print --output-format json --json-schema …`. The adapter reads `structured_output` and `session_id`. [Official headless documentation](https://code.claude.com/docs/en/headless) |
 
 Both use the CLI’s normal authentication. From the account running the server, check `codex login status` or `claude auth status` if an agent fails. Subscription usage and organization policy apply. The app has no API key settings. Its process passes prompts over stdin and uses fresh temporary working directories. Codex uses a read-only sandbox with its shell, web, plugins and subagents disabled. Claude uses an empty tool list, strict MCP configuration and empty local settings sources. Claude’s managed settings can still apply. Claude runs in safe mode. The application filters the child process environment and omits API key variables, unrelated tokens and parent agent session IDs. The status indicator checks only the sign-in command’s exit code, so a signed-in provider may still hit a usage limit.
 
-Choose another live provider or model version from the button in the Tutor panel before sending a response. The next successful turn saves the choice and uses the same lesson state. **Default model** leaves the choice to the CLI. The Codex list comes from its model catalog (`codex debug models`). Claude Code has no listing command, so the app keeps its own list of exact versions, such as Opus 5.6 and Opus 5.5, in `src/providers.js`. Add new releases there. A listed model may still be unavailable to your account, in which case the turn fails and you can choose another. The chosen model grades the answer, writes the question and runs any profile update that turn starts. Provider references are diagnostic identifiers. The app reconstructs context from SQLite for each invocation and uses ephemeral CLI sessions. Live providers receive the current lesson state, recent turns, the learning profile and the response for processing. A profile update sends past answers from all live topics to the selected provider. The offline demo keeps processing on Ronin. The web server binds to loopback, validates the request host and origin, and assumes a single trusted local user. SQLite data is private to the server user by default and is stored without application-layer encryption.
+Choose another live provider or model version from the button in the Tutor panel before sending a response. The next successful turn saves the choice and uses the same lesson state. **Default model** leaves the choice to the CLI. The Codex list comes from its model catalog (`codex debug models`). Claude Code has no listing command, so the app keeps its own list of exact versions, such as Opus 5.6 and Opus 5.5, in `src/providers.js`. Add new releases there. A listed model may still be unavailable to your account, in which case the turn fails and you can choose another. The chosen model grades the answer, writes the question and runs any profile update that turn starts. Provider references are diagnostic identifiers. The app reconstructs context from SQLite for each invocation and uses ephemeral CLI sessions. Live providers receive the current lesson state, recent turns, the learning profile and the response for processing. A profile update sends past answers from all live topics to the selected provider. The offline demo keeps all processing on the machine running the tutor. The web server binds to loopback, validates the request host and origin, and assumes a single trusted local user. SQLite data is private to the server user by default and is stored without application-layer encryption.
 
 ## Teaching and persistence
 
@@ -133,7 +123,7 @@ npm run smoke -- --live --placement
 
 The browser smoke test uses a temporary database and an ephemeral loopback port. Offline mode covers a mobile viewport, an interactive plot, a server restart and browser reload, diagnosis, history and choosing an evidence-backed suggestion. Live mode starts with Codex, reloads after a restart, submits a response using Claude Code, and checks both providers’ references and the saved evidence. Add `--placement` to reload mid-request, complete the live diagnostic, check the graph, and follow a recommendation back to the original response. Both live modes consume provider usage and use synthetic learner answers. Set `TUTOR_TEST_PRIMARY` and `TUTOR_TEST_ALTERNATE` to `codex` or `claude` to select the providers for the live test. On headless Linux, Chromium also needs graphical runtime libraries. An existing compatible Chromium can be supplied through `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
 
-On Ronin, Chromium and its additional runtime libraries are ready for `npm run smoke`. The test looks for Fedora libraries under the ignored `.data/chromium-libs` directory. To recreate that directory on Fedora Server without installing system packages, run the following after installing Chromium.
+On Linux, the test also loads any libraries it finds in the ignored `.data/chromium-libs` directory. To fill that directory on x86-64 Fedora without installing system packages, run the following after installing Chromium.
 
 ```sh
 tutor_browser_libs=$(mktemp -d)
