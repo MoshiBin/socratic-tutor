@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/map.css">
   <link rel="stylesheet" href="/visual.css">
+  <link rel="stylesheet" href="/profile.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -18,6 +19,7 @@
       <nav aria-label="Workspace">
         <a id="home" href="#">Overview</a>
         <a id="reviews" href="#reviews">Reviews <span id="count"></span></a>
+        <a href="#profile">Profile</a>
       </nav>
       <a class="button primary" href="#new">+ New topic</a>
     </div>
@@ -30,7 +32,7 @@
   <footer class="wrap">
     <details>
       <summary>Local storage &amp; agents</summary>
-      <p>Progress lives in SQLite on this machine. Live lessons send your topic, response and recent history to the selected provider using its signed-in CLI. The demo runs offline.</p>
+      <p>Progress lives in SQLite on this machine. Live lessons send your topic, response, recent history and learning profile to the selected provider using its signed-in CLI. Profile updates send it past answers from all live topics. The demo runs offline.</p>
       <p id="providers" aria-live="polite">Checking local sign-ins…</p>
     </details>
     <span>Teaching method by Jane Street</span>

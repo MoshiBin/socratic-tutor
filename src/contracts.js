@@ -53,6 +53,14 @@ export const questionSchema = object({
   }))
 });
 
+export const profileSchema = object({
+  readings: list(object({ answer: integer(1, 100), confidence: choice('plain', 'hedged', 'unsure') }), 0, 40),
+  insights: list(object({
+    kind: choice('strength', 'weakness', 'preference'), title: text(80), detail: text(320), adapt: text(240),
+    answers: list(integer(1, 100), 2, 4)
+  }), 0, 6)
+});
+
 export const providerNames = ['codex', 'claude', 'demo'];
 const id = { type: 'string', pattern: '^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$' };
 export const startSchema = object({ id, title: text(100), target: integer(4, 5), provider: choice(...providerNames) });
@@ -61,6 +69,14 @@ export const turnSchema = object({
   action: choice('answer', 'hint', 'tell', 'continue', 'focus', 'easier', 'harder'),
   text: text(6000, 0), skill: optional(integer(1, 10))
 });
+
+export const profileRequestSchema = {
+  anyOf: [
+    object({ action: choice('update'), provider: choice('codex', 'claude') }),
+    object({ action: choice('note'), text: text(500, 0) }),
+    object({ action: choice('dismiss', 'restore'), insight: id })
+  ]
+};
 
 const ajv = new Ajv();
 const validators = new Map();

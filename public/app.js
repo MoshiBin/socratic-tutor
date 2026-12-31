@@ -1,6 +1,7 @@
 import { el, append, button, link, progress, experiment, phases, providers } from './workspace.js';
 import { skillMap, disconnectMap } from './map.js';
 import { renderVisual } from './visual.js';
+import { profilePage } from './profile.js';
 
 const screen = document.querySelector('#screen');
 const notice = document.querySelector('#notice');
@@ -8,6 +9,7 @@ const working = document.querySelector('#working');
 const apiRoot = '/api/topics';
 let topic;
 let dashboard;
+let profile;
 let selectedProvider;
 let providerStatus;
 let pending;
@@ -142,17 +144,19 @@ function showTurn(id) {
   }
 }
 
+function openTurn(topicId, turnId) {
+  if (topic?.id === topicId) showTurn(turnId);
+  else {
+    historyTarget = turnId;
+    location.hash = topicId;
+  }
+}
+
 function recommendations(items) {
   if (!items.length) return null;
   const cards = el('div', 'cards');
   for (const item of items) {
-    const source = button('Why this topic?', 'text-button', () => {
-      if (topic?.id === item.fromId) showTurn(item.sourceTurnId);
-      else {
-        historyTarget = item.sourceTurnId;
-        location.hash = item.fromId;
-      }
-    });
+    const source = button('Why this topic?', 'text-button', () => openTurn(item.fromId, item.sourceTurnId));
     const choose = button(item.demo ? 'Explore with an agent' : 'Choose topic', 'button secondary', () => {
       chosenTitle = item.title;
       location.hash = 'new';
@@ -180,6 +184,13 @@ function topicCard(item) {
 
 function dashboardView() {
   const { topics, suggestions } = dashboard;
+  if (currentRoute() === 'profile') {
+    const recent = topics.find(item => item.provider !== 'demo')?.provider;
+    return profilePage(profile, {
+      change: changeProfile, openTurn,
+      picker: () => providerSelect(selectedProvider ?? recent ?? 'codex')
+    });
+  }
   if (currentRoute() === 'new' || (!topics.length && currentRoute() !== 'reviews')) return startView();
   if (currentRoute() === 'reviews') {
     const due = topics.filter(item => item.due);
@@ -296,6 +307,7 @@ function topicView() {
   if (lead) message.append(el('p', 'lead', lead));
   if (visual) message.append(renderVisual(visual));
   if (question) message.append(el('p', 'prompt', question));
+  if (latest.profiled && lesson.pending) message.append(link('Shaped by your learning profile', '#profile', 'small profile-link'));
   panel.append(message);
   if (lesson.pending) panel.append(responseForm(lesson));
   else if (phase === 'placement' || due.length) {
@@ -335,10 +347,13 @@ async function load() {
   const id = topicRoute();
   try {
     const work = await api('/api/pending');
-    const [library, detail] = await Promise.all([api(apiRoot), id ? api(apiRoot + '/' + id) : null]);
+    const [library, detail, insights] = await Promise.all([
+      api(apiRoot), id ? api(apiRoot + '/' + id) : null, currentRoute() === 'profile' ? api('/api/profile') : null
+    ]);
     if (version !== routeVersion) return;
     dashboard = library;
     topic = detail;
+    profile = insights;
     pending = work.topicId ? work : null;
     const unfinished = JSON.parse(sessionStorage.getItem('submitted') || 'null');
     if (!pending && unfinished && !submitting) {
@@ -355,6 +370,7 @@ async function load() {
     }
     render();
     if (pending && !submitting) watchTimer = setTimeout(() => checkPending(version), 1100);
+    if (profile?.updating) setTimeout(() => watchProfile(version), 1500);
   } catch (error) {
     if (version === routeVersion) {
       showError(error);
@@ -376,6 +392,29 @@ async function checkPending(version) {
       updateStatus();
       showError(error);
     }
+  }
+}
+
+async function watchProfile(version) {
+  if (version !== routeVersion) return;
+  try {
+    const latest = await api('/api/profile');
+    if (version !== routeVersion) return;
+    if (latest.updating) setTimeout(() => watchProfile(version), 1500);
+    else await load();
+  } catch (error) {
+    if (version === routeVersion) showError(error);
+  }
+}
+
+async function changeProfile(body) {
+  try {
+    await api('/api/profile', body);
+    if (currentRoute() === 'profile') await load();
+    return true;
+  } catch (error) {
+    showError(error);
+    return false;
   }
 }
 

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { diagnosticLead, reviewsDue } from './learning.js';
+import { emptyProfile } from './profile.js';
 
 const parse = JSON.parse;
 const stringify = JSON.stringify;
@@ -37,6 +38,10 @@ export function openStore(path) {
       PRIMARY KEY (topic_id, revision),
       UNIQUE (topic_id, request_id)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS profile (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      state TEXT NOT NULL CHECK (json_valid(state))
+    ) STRICT;
   `);
 
   const read = db.prepare('SELECT * FROM topics WHERE id = ?');
@@ -53,6 +58,40 @@ export function openStore(path) {
   const updateTopic = db.prepare('UPDATE topics SET provider = ?, revision = ?, updated = ?, state = ? WHERE id = ? AND revision = ?');
   const insertTurn = db.prepare('INSERT INTO turns VALUES (?, ?, ?, ?, ?)');
   const rows = db.prepare('SELECT * FROM topics ORDER BY updated DESC');
+
+  const gradedTurns = db.prepare(`
+    SELECT topic_id, record FROM turns
+    WHERE json_extract(record, '$.grade.verdict') IN ('correct', 'partial', 'incorrect')
+    ORDER BY created, revision
+  `);
+  const readProfile = db.prepare('SELECT state FROM profile WHERE id = 1');
+  const writeProfile = db.prepare('INSERT INTO profile VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET state = excluded.state');
+
+  // Everything the learning profile draws on. Demo answers are scripted. An assessment in
+  // progress stays out so the profile cannot reveal how it is going.
+  function learnerRecord() {
+    const lessons = new Map(rows.all().filter(row => row.provider !== 'demo').map(row => [row.id, parse(row.state)]));
+    const assessing = lesson => ['diagnostic', 'final'].includes(lesson.phase);
+    const skillTitle = (lesson, id) => lesson.skills.find(skill => skill.id === id)?.title ?? '';
+    const answers = [];
+    for (const row of gradedTurns.all()) {
+      const lesson = lessons.get(row.topic_id);
+      if (!lesson) continue;
+      const { id: turnId, learner, answered, grade } = parse(row.record);
+      if (!answered || (assessing(lesson) && answered.mode === lesson.phase)) continue;
+      answers.push({
+        key: row.topic_id + '/' + turnId, topicId: row.topic_id, turnId, topic: lesson.title,
+        skill: skillTitle(lesson, answered.skill), question: answered.question, text: learner,
+        assisted: Boolean(answered.assisted), verdict: grade.verdict,
+        evidence: grade.evidence, misconception: grade.misconception
+      });
+    }
+    const misconceptions = [...lessons].filter(([, lesson]) => !assessing(lesson)).flatMap(([topicId, lesson]) =>
+      lesson.misconceptions.filter(note => note.resolved === null).map(note => ({
+        topicId, topic: lesson.title, skill: skillTitle(lesson, note.skill), text: note.text
+      })));
+    return { answers, misconceptions };
+  }
 
   function get(id) {
     const row = read.get(id);
@@ -128,7 +167,12 @@ export function openStore(path) {
     }
   }
   return {
-    get, detail, dashboard, save,
+    get, detail, dashboard, save, learnerRecord,
+    profile() {
+      const row = readProfile.get();
+      return row ? parse(row.state) : emptyProfile();
+    },
+    saveProfile: state => { writeProfile.run(stringify(state)); },
     recent: (id, revision = Number.MAX_SAFE_INTEGER) => recent.all(id, revision).reverse().map(readTurn),
     hasTurn: (id, request) => Boolean(priorTurn.get(id, request)),
     priorTurn(id, request) {

@@ -211,6 +211,18 @@ try {
     assert.equal(await page.getByLabel('What do you want to learn?').inputValue(), recs[0].title);
   }
 
+  if (!real) {
+    await page.getByRole('link', { name: 'Profile' }).click();
+    await page.getByRole('heading', { name: 'How you learn' }).waitFor();
+    await page.getByText('Demo answers don’t count.').waitFor();
+    await page.getByLabel('Tell the tutor what you prefer').fill('Use cycling examples.');
+    await page.getByRole('button', { name: 'Save preferences' }).click();
+    await page.getByRole('button', { name: 'Saved', exact: true }).waitFor();
+    await page.reload();
+    assert.equal(await page.getByLabel('Tell the tutor what you prefer').inputValue(), 'Use cycling examples.');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  }
+
   const crossOrigin = await fetch(origin + '/api/topics', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tutor-Request': '1', Origin: 'https://example.org' },
     body: '{}'

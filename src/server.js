@@ -2,8 +2,11 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { conforms, startSchema, turnSchema } from './contracts.js';
+import { conforms, profileRequestSchema, startSchema, turnSchema } from './contracts.js';
 import { LessonError, teach } from './learning.js';
+import {
+  MIN_ANSWERS, UPDATE_EVERY, mergeReading, profileView, readAnswers, setDismissed, tutorGuide, unreadAnswers
+} from './profile.js';
 import { openStore } from './store.js';
 import { ProviderError, providerStatus } from './providers.js';
 
@@ -17,6 +20,8 @@ const files = new Map([
   ['/map.js', ['public/map.js', 'text/javascript']],
   ['/map.css', ['public/map.css', 'text/css']],
   ['/workspace.js', ['public/workspace.js', 'text/javascript']],
+  ['/profile.css', ['public/profile.css', 'text/css']],
+  ['/profile.js', ['public/profile.js', 'text/javascript']],
   ['/style.css', ['public/style.css', 'text/css']],
   ['/skill-map.svg', ['assets/skill-map.svg', 'image/svg+xml']],
   ['/icon.svg', ['assets/icon.svg', 'image/svg+xml']]
@@ -44,6 +49,8 @@ async function body(request, schema) {
 export function createServer({ dbPath, port = 4317 }) {
   const store = openStore(dbPath);
   let pending = null;
+  let profileUpdate = null;
+  let profileError = null;
   let probe;
   let probeExpiry = 0;
 
@@ -60,11 +67,50 @@ export function createServer({ dbPath, port = 4317 }) {
     return store.detail(id);
   }
 
+  function profile() {
+    const { answers, misconceptions } = store.learnerRecord();
+    return {
+      ...profileView(answers, misconceptions, store.profile()),
+      updating: Boolean(profileUpdate), error: profileError
+    };
+  }
+
+  // Runs beside lesson turns, so reading past answers never delays the next question.
+  function updateProfile(provider) {
+    if (profileUpdate) return;
+    profileError = null;
+    const { answers } = store.learnerRecord();
+    profileUpdate = readAnswers(answers, store.profile(), provider)
+      .then(reading => store.saveProfile(mergeReading(store.profile(), reading, Date.now())))
+      .catch(error => {
+        profileError = error instanceof ProviderError ? error.message : 'The profile could not be updated.';
+        console.error('Profile update failed:', error.name, error.code ?? '');
+      })
+      .finally(() => { profileUpdate = null; });
+  }
+
+  function changeProfile(request) {
+    if (request.action === 'update') {
+      const { answers } = store.learnerRecord();
+      if (answers.length < MIN_ANSWERS) throw new HttpError(400, `Answer at least ${MIN_ANSWERS} questions first.`);
+      if (!unreadAnswers(answers, store.profile()).length) throw new HttpError(400, 'There are no new answers to read.');
+      updateProfile(request.provider);
+    } else if (request.action === 'note') {
+      store.saveProfile({ ...store.profile(), note: request.text.trim() });
+    } else {
+      const state = setDismissed(store.profile(), request.insight, request.action === 'dismiss');
+      if (!state) throw new HttpError(409, 'The profile changed. Refresh and try again.');
+      store.saveProfile(state);
+    }
+    return profile();
+  }
+
   async function complete(id, existing, request) {
     const history = existing ? store.recent(id, existing.revision) : [];
     let result;
     try {
-      result = await teach(existing?.lesson, history, request.provider, request);
+      const guide = tutorGuide(store.learnerRecord().answers, store.profile());
+      result = await teach(existing?.lesson, history, request.provider, request, Date.now(), guide);
     } catch (error) {
       if (error instanceof LessonError) throw new HttpError(400, error.message);
       if (error instanceof ProviderError) throw new HttpError(502, error.message);
@@ -74,6 +120,10 @@ export function createServer({ dbPath, port = 4317 }) {
       const saved = replay(id, request);
       if (saved) return saved;
       throw new HttpError(409, 'The lesson changed. Reload before submitting again.');
+    }
+    if (request.provider !== 'demo' && request.action === 'answer' &&
+        unreadAnswers(store.learnerRecord().answers, store.profile()).length >= UPDATE_EVERY) {
+      updateProfile(request.provider);
     }
     return store.detail(id);
   }
@@ -111,15 +161,18 @@ export function createServer({ dbPath, port = 4317 }) {
         return reply(200, { topicId: pending?.id ?? null, requestId: pending?.request.id ?? null });
       }
       if (req.method === 'GET' && pathname === '/api/topics') return reply(200, store.dashboard());
+      if (req.method === 'GET' && pathname === '/api/profile') return reply(200, profile());
       if (req.method === 'GET' && topicId) {
         const topic = store.detail(topicId);
         return topic ? reply(200, topic) : reply(404, { error: 'Topic not found.' });
       }
       const starting = pathname === '/api/topics';
-      if (req.method !== 'POST' || (!topicId && !starting)) throw new HttpError(404, 'Page not found.');
+      if (req.method !== 'POST' || (!topicId && !starting && pathname !== '/api/profile')) throw new HttpError(404, 'Page not found.');
       if (req.headers['x-tutor-request'] !== '1' || req.headers['content-type']?.split(';')[0] !== 'application/json') {
         throw new HttpError(403, 'Open the app locally to submit a lesson turn.');
       }
+
+      if (pathname === '/api/profile') return reply(200, changeProfile(await body(req, profileRequestSchema)));
 
       const input = await body(req, starting ? startSchema : turnSchema);
       const id = starting ? input.id : topicId;
@@ -160,6 +213,7 @@ export function createServer({ dbPath, port = 4317 }) {
   server.once('close', async () => {
     // A closing browser can drop its connection while a CLI is still writing its answer.
     if (pending) await pending.result.catch(() => {});
+    await profileUpdate;
     store.close();
   });
   server.listen(port, '127.0.0.1');

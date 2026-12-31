@@ -325,6 +325,15 @@ function verifyQuestion(value, previous, mode) {
   return true;
 }
 
+// Applies only to questions. Skill choice, levels and grading never see the profile.
+const profileRules = `learnerProfile describes how this learner tends to respond across topics. Use it to choose the
+      scenario, framing, amount of setup and the angle to press on. statedPreferences come from the learner and
+      take priority over inferred insights. Exercise a listed weakness when it fits the selected skill, and draw on
+      a strength to approach unfamiliar ground. Do not force an insight that does not fit, and vary the approach.
+      Never change the selected skill, its level or the evidence required, never give away an answer to suit a
+      preference, and never mention the profile. When the learner hedged a correct claim, ask what would settle
+      it. When they stated a wrong claim plainly, ask for a case that puts it to the test.`;
+
 const gradingRules = `Evaluate the latest learner message against lesson.pending only.
       Partial, vague or incorrect answers are never correct. Grade "I don't know" or a pass as incorrect.
       Use clarification only for a meta question or help request without an attempt. Independent means
@@ -372,11 +381,12 @@ export async function evaluateResponse(lesson, history, provider, request) {
   return callAgent(provider, prompt.join('\n'), placing ? placementEvaluationSchema : evaluationSchema);
 }
 
-export async function teach(lesson, history, provider, request, now = Date.now()) {
+export async function teach(lesson, history, provider, request, now = Date.now(), profile = null) {
   const refs = [];
   let evaluation = null;
+  let learnerProfile;
   const context = () => JSON.stringify({
-    lesson, evaluation, recentTurns: history.slice(-12).map(turn => ({
+    lesson, evaluation, learnerProfile, recentTurns: history.slice(-12).map(turn => ({
       action: turn.action, learner: turn.learner, question: turn.tutor?.question, feedback: turn.tutor?.lead,
       task: turn.task
     })),
@@ -479,6 +489,11 @@ export async function teach(lesson, history, provider, request, now = Date.now()
     };
     const goal = findSkill(lesson, plan.skill);
     const visualRule = 'When it helps the current question, add a plot with ordered numeric points or a sequence of 2–6 short diagram steps, with a plain-language description. For a topic explicitly about reading or graphing functions, open the diagnostic with an appropriate plot as the stimulus for the first question. Treat a learner request to visualize the current question as a request for a visual if appropriate. Never label or explain the answer in a visual. Provide exactly one plot or steps, or use null for the visual.';
+    // Assessments stay comparable. They honor stated preferences but not inferred ones.
+    if (profile && provider !== 'demo') {
+      if (!['diagnostic', 'final'].includes(plan.mode)) learnerProfile = profile;
+      else if (profile.statedPreferences) learnerProfile = { statedPreferences: profile.statedPreferences };
+    }
     const questionInstructions = `${guidance}
       The next task is ${JSON.stringify(task)}. Target lesson.skills entry with id ${goal.id}.
       lesson.pending is the preceding question, never the next one. Vary the case and the reasoning being tested.
@@ -490,7 +505,7 @@ export async function teach(lesson, history, provider, request, now = Date.now()
       hints, or explanatory labels. The app announces the diagnostic and final. Omit introductions and
       explanations of the process. Use lead only for setup needed to solve the task. For integrative=true ask a
       single real-world transfer problem combining the selected skill with other skills from the course.
-      ${visualRule}`;
+      ${visualRule}${learnerProfile ? '\n      ' + profileRules : ''}`;
     const info = { lesson, plan, request, evaluation };
     tutor = await ask('question', questionInstructions, questionSchema, info);
     if (!verifyQuestion(tutor, previous, evaluation?.verdict)) {
@@ -520,6 +535,7 @@ export async function teach(lesson, history, provider, request, now = Date.now()
   return {
     lesson, record: {
       id: request.id, action: request.action, learner: request.text, tutor, provider, refs,
+      profiled: Boolean(learnerProfile?.insights?.length),
       grade: evaluation, answered: request.action === 'answer' ? previous : null,
       levelBefore: evaluation ? levelBefore : null, levelAfter: evaluation ? answeredSkill.level : null,
       task: lesson.pending ? { mode: plan.mode, skill: plan.skill, level: plan.level } : null
