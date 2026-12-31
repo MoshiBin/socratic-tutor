@@ -2,6 +2,76 @@
 
 A local learning workspace for Jane Street’s Socratic Tutor skill. Choose a topic, answer one question at a time, and return to the same question and skill map after closing the browser. Your topic history also informs which prerequisites and adjacent topics appear on the dashboard.
 
+## Deploy locally
+
+These steps set the tutor up on a Linux or macOS machine. You need Git, access to this private repository, and Node.js 22.13 or newer. There is no build step.
+
+1. Clone the repository and install the runtime dependencies. Copy the clone URL from the repository’s **Code** button.
+
+   ```sh
+   git clone <repository-url> socratic-tutor
+   cd socratic-tutor
+   npm ci --omit=dev
+   ```
+
+   Use plain `npm ci` if you also want to run the browser smoke test.
+
+2. For live tutoring, install at least one agent CLI and sign in as the user who will run the tutor. Skip this step to use only the offline demo.
+
+   ```sh
+   codex login          # Codex
+   claude auth login    # Claude Code
+   ```
+
+3. Start the server, then open **http://127.0.0.1:4317**.
+
+   ```sh
+   npm start
+   ```
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `TUTOR_PORT` | `4317` | Port on `127.0.0.1` |
+| `TUTOR_DB` | `.data/tutor.sqlite` | SQLite file, relative to the project directory |
+
+For example, `TUTOR_PORT=8080 npm start`. The server has no login and listens only on loopback. To reach it from another machine, use an SSH tunnel like the one in the next section.
+
+### Keep it running with systemd
+
+On Linux, a user service can start the tutor when you log in and restart it after a crash. Run this from the project directory. It records the current project path and `PATH`, so run it again if the project, Node.js or the agent CLIs move. On Ronin, skip this section: **Restart Tutor** already manages a temporary service with the same name.
+
+```sh
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/socratic-tutor.service <<EOF
+[Unit]
+Description=Socratic Tutor
+
+[Service]
+WorkingDirectory=$PWD
+Environment="PATH=$PATH"
+ExecStart="$(command -v npm)" start
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now socratic-tutor
+```
+
+Read the logs with `journalctl --user -u socratic-tutor`. To start the tutor at boot without logging in, run `loginctl enable-linger`.
+
+### Update and back up
+
+```sh
+git pull
+npm ci --omit=dev
+```
+
+Then restart the tutor with `systemctl --user restart socratic-tutor`, or stop it and run `npm start` again.
+
+Lessons and the learning profile live in `.data/`, which Git ignores. Stop the tutor before copying that directory to a backup or another machine, so that the copy is consistent.
+
 ## Run on Ronin
 
 On Ronin the dependencies are installed. Choose **Start Tutor** in T3 Code or run `npm start` in the project. If the tutor is already running, the command prints its address.
