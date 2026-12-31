@@ -14,7 +14,7 @@ npm ci
 npm start
 ```
 
-Open **http://127.0.0.1:4317** on Ronin. The T3 Code project also has **Start Tutor** and **Test Tutor** scripts. For a browser on another machine, run the following in a terminal on that machine and keep the tunnel open.
+Open **http://127.0.0.1:4317** on Ronin. The T3 Code project also has **Start Tutor**, **Restart Tutor** and **Test Tutor** scripts. **Restart Tutor** runs the tutor as the `socratic-tutor` systemd user service and picks up code changes. For a browser on another machine, run the following in a terminal on that machine and keep the tunnel open.
 
 ```sh
 ssh -N -L 4317:127.0.0.1:4317 ronin
