@@ -183,22 +183,23 @@ console.log(JSON.stringify({subtype:'success', session_id:'test-session',
 
   const models = await get('/api/models');
   assert.deepEqual(models.codex, [{ id: 'listed-model', name: 'Listed Model' }]);
-  assert.ok(models.claude.some(model => model.id === 'opus'));
+  assert.deepEqual(models.claude.filter(model => /^Opus 5\.[56]$/.test(model.name)),
+    [{ id: 'claude-opus-5-6', name: 'Opus 5.6' }, { id: 'claude-opus-5-5', name: 'Opus 5.5' }]);
 
-  const topic = { id: randomUUID(), provider: 'claude', model: 'opus', title: 'Reading a slope', target: 4 };
+  const topic = { id: randomUUID(), provider: 'claude', model: 'claude-opus-5-6', title: 'Reading a slope', target: 4 };
   assert.equal((await post('/api/topics', { ...topic, model: '--help' })).status, 400);
   assert.equal((await post('/api/topics', { ...topic, provider: 'demo' })).status, 400);
   const created = await post('/api/topics', topic);
   assert.equal(created.status, 201);
   const snapshot = await created.json();
-  assert.equal(snapshot.history[0].model, 'opus');
-  assert.equal(await readFile(join(dir, 'models'), 'utf8'), 'opus\nopus\n');
+  assert.equal(snapshot.history[0].model, 'claude-opus-5-6');
+  assert.equal(await readFile(join(dir, 'models'), 'utf8'), 'claude-opus-5-6\n'.repeat(2));
 
   await restart();
   assert.deepEqual(await (await post('/api/topics', topic)).json(), snapshot);
-  assert.equal((await post('/api/topics', { ...topic, model: 'sonnet' })).status, 409);
+  assert.equal((await post('/api/topics', { ...topic, model: 'claude-opus-5-5' })).status, 409);
 
   const other = await post('/api/topics', { ...topic, id: randomUUID(), model: null });
   assert.equal((await other.json()).history[0].model, null);
-  assert.equal(await readFile(join(dir, 'models'), 'utf8'), 'opus\nopus\ndefault\ndefault\n');
+  assert.equal(await readFile(join(dir, 'models'), 'utf8'), 'claude-opus-5-6\n'.repeat(2) + 'default\n'.repeat(2));
 });

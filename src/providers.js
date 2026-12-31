@@ -62,9 +62,16 @@ export async function providerStatus() {
   return { codex: codex.status === 'fulfilled', claude: claude.status === 'fulfilled' };
 }
 
-// Claude Code has no command that lists models. These aliases follow the latest release of each.
-const claudeModels = ['fable', 'opus', 'sonnet', 'haiku']
-  .map(id => ({ id, name: id[0].toUpperCase() + id.slice(1) }));
+// Claude Code has no command that lists models, so add new releases here, newest first.
+const claudeVersions = {
+  Fable: ['5.2', '5.1', '5'],
+  Opus: ['5.6', '5.5', '5', '4.8', '4.7', '4.6', '4.5'],
+  Sonnet: ['5.6', '5.5', '5', '4.6'],
+  Haiku: ['5.5', '4.5']
+};
+const claudeModels = Object.entries(claudeVersions).flatMap(([family, versions]) => versions.map(version => ({
+  id: `claude-${family.toLowerCase()}-${version.replace('.', '-')}`, name: family + ' ' + version
+})));
 
 // An unreadable Codex catalog leaves only the CLI's default model to choose.
 export async function providerModels() {

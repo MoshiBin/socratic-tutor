@@ -57,7 +57,7 @@ try {
   } else {
     const model = page.getByLabel('Tutor model');
     await page.getByLabel('Tutor provider').selectOption('claude');
-    await model.selectOption('opus');
+    await model.selectOption('claude-opus-5-5');
     await page.getByLabel('Tutor provider').selectOption('codex');
     assert.equal(await model.inputValue(), '');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
