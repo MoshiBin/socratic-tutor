@@ -18,6 +18,7 @@ const files = new Map([
   ['/map.css', ['public/map.css', 'text/css']],
   ['/workspace.js', ['public/workspace.js', 'text/javascript']],
   ['/style.css', ['public/style.css', 'text/css']],
+  ['/skill-map.svg', ['assets/skill-map.svg', 'image/svg+xml']],
   ['/icon.svg', ['assets/icon.svg', 'image/svg+xml']]
 ]);
 
