@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createServer } from '../src/server.js';
+import { modelFamilies, parseModel } from '../public/picker.js';
 
 async function workspace(t) {
   const dir = await mkdtemp(join(tmpdir(), 'tutor-server-'));
@@ -165,9 +166,9 @@ test('the chosen model reaches the CLI, is saved with the turn and is listed per
   t.after(() => { process.env.PATH = previousPath; });
   await writeFile(join(dir, 'codex'), `#!${process.execPath}
 console.log(JSON.stringify({ models: [
-  { slug: 'listed-model', display_name: 'Listed Model', visibility: 'list' },
-  { slug: 'hidden-model', display_name: 'Hidden Model', visibility: 'hide' },
-  { slug: '--unsafe', display_name: 'Unsafe', visibility: 'list' }
+  { slug: 'listed-model', description: 'For testing.', visibility: 'list' },
+  { slug: 'hidden-model', visibility: 'hide' },
+  { slug: '--unsafe', visibility: 'list' }
 ] }));
 `, { mode: 0o700 });
   await writeFile(join(dir, 'claude'), `#!${process.execPath}
@@ -182,9 +183,13 @@ console.log(JSON.stringify({subtype:'success', session_id:'test-session',
 `, { mode: 0o700 });
 
   const models = await get('/api/models');
-  assert.deepEqual(models.codex, [{ id: 'listed-model', name: 'Listed Model' }]);
-  assert.deepEqual(models.claude.filter(model => /^Opus 5\.[56]$/.test(model.name)),
-    [{ id: 'claude-opus-5-6', name: 'Opus 5.6' }, { id: 'claude-opus-5-5', name: 'Opus 5.5' }]);
+  assert.deepEqual(models.codex, [{ id: 'listed-model', note: 'For testing' }]);
+  const opus = modelFamilies(models.claude).find(family => family.name === 'Opus');
+  assert.deepEqual(opus.versions.slice(0, 2).map(({ id, name }) => [id, name]),
+    [['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-5', 'Opus 5.5']]);
+  assert.deepEqual(modelFamilies([{ id: 'gpt-6.3-astra' }, { id: 'gpt-6-sol' }, { id: 'gpt-6-astra' }])
+    .map(family => [family.name, family.versions.map(item => item.version)]), [['Astra', ['6.3', '6']], ['Sol', ['6']]]);
+  assert.equal(parseModel('something-else').name, 'something-else');
 
   const topic = { id: randomUUID(), provider: 'claude', model: 'claude-opus-5-6', title: 'Reading a slope', target: 4 };
   assert.equal((await post('/api/topics', { ...topic, model: '--help' })).status, 400);

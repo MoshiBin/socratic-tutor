@@ -63,15 +63,14 @@ export async function providerStatus() {
 }
 
 // Claude Code has no command that lists models, so add new releases here, newest first.
-const claudeVersions = {
-  Fable: ['5.2', '5.1', '5'],
-  Opus: ['5.6', '5.5', '5', '4.8', '4.7', '4.6', '4.5'],
-  Sonnet: ['5.6', '5.5', '5', '4.6'],
-  Haiku: ['5.5', '4.5']
-};
-const claudeModels = Object.entries(claudeVersions).flatMap(([family, versions]) => versions.map(version => ({
-  id: `claude-${family.toLowerCase()}-${version.replace('.', '-')}`, name: family + ' ' + version
-})));
+const claudeFamilies = [
+  ['fable', 'Most capable. May need usage credits', ['5-2', '5-1', '5']],
+  ['opus', 'Deep reasoning', ['5-6', '5-5', '5', '4-8', '4-7', '4-6', '4-5']],
+  ['sonnet', 'Balanced speed and depth', ['5-6', '5-5', '5', '4-6']],
+  ['haiku', 'Fastest', ['5-5', '4-5']]
+];
+const claudeModels = claudeFamilies.flatMap(([family, note, versions]) =>
+  versions.map(version => ({ id: `claude-${family}-${version}`, note })));
 
 // An unreadable Codex catalog leaves only the CLI's default model to choose.
 export async function providerModels() {
@@ -79,7 +78,7 @@ export async function providerModels() {
   try {
     const catalog = JSON.parse(await run('codex', ['debug', 'models'], tmpdir(), '', 10000));
     codex = catalog.models.filter(model => model.visibility === 'list' && conforms(modelSchema, model.slug))
-      .map(model => ({ id: model.slug, name: String(model.display_name || model.slug) }));
+      .map(model => ({ id: model.slug, note: String(model.description ?? '').replace(/\.$/, '') }));
   } catch {}
   return { codex, claude: claudeModels };
 }

@@ -1,7 +1,4 @@
 .profile-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; margin-bottom: 30px; }
-.profile-status .picker { display: flex; flex-wrap: wrap; gap: 8px 14px; }
-.profile-status .provider { display: flex; align-items: center; gap: 7px; }
-.profile-status .provider select { width: auto; padding: 8px; }
 .profile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 .profile-error, .profile-caveat { flex-basis: 100%; }
 .profile-error { color: #803519; }

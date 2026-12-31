@@ -2,6 +2,7 @@ import { el, append, button, link, progress, experiment, phases, providers } fro
 import { skillMap, disconnectMap } from './map.js';
 import { renderVisual } from './visual.js';
 import { profilePage } from './profile.js';
+import { parseModel, tutorPicker, updateTutors } from './picker.js';
 
 const screen = document.querySelector('#screen');
 const notice = document.querySelector('#notice');
@@ -12,7 +13,7 @@ let dashboard;
 let profile;
 let selected;
 let providerStatus;
-let providerModels;
+let startPicker;
 let pending;
 let routeVersion = 0;
 let watchTimer;
@@ -74,7 +75,7 @@ function updateStatus() {
   screen.querySelector('.turn-pending')?.remove();
   if (pending) showWaiting(pending);
   else working.textContent = '';
-  for (const node of screen.querySelectorAll('[data-turn], form button, form input, form select, form textarea, .picker select')) {
+  for (const node of screen.querySelectorAll('[data-turn], form button, form input, form select, form textarea, .picker button, .picker input')) {
     node.disabled = busy;
   }
 }
@@ -83,36 +84,15 @@ function showProviders() {
   if (!providerStatus) return;
   const status = id => providers[id] + (providerStatus[id] ? ' · signed in' : ' · check CLI sign-in');
   document.querySelector('#providers').textContent = status('codex') + '   /   ' + status('claude');
-  for (const option of document.querySelectorAll('[data-kind=provider] option')) option.textContent = status(option.value);
 }
 
-function fillModels(select, provider, value) {
-  const models = providerModels?.[provider] ?? [];
-  select.replaceChildren(new Option('Default model', ''), ...models.map(model => new Option(model.name, model.id)));
-  // A saved choice stays selected while the list loads, or after it leaves the catalog.
-  if (value && !models.some(model => model.id === value)) select.add(new Option(value, value));
-  select.value = value;
+function choosePicker(value) {
+  return tutorPicker(selected ?? value, choice => { selected = choice; });
 }
 
-function providerPicker(value) {
-  const provider = el('select');
-  provider.dataset.kind = 'provider';
-  provider.setAttribute('aria-label', 'Tutor provider');
-  for (const id of ['codex', 'claude']) provider.add(new Option(providers[id], id, false, value.provider === id));
-  const model = el('select');
-  model.dataset.kind = 'model';
-  model.setAttribute('aria-label', 'Tutor model');
-  fillModels(model, value.provider, value.model ?? '');
-  const read = () => ({ provider: provider.value, model: model.value || null });
-  provider.addEventListener('change', () => {
-    fillModels(model, provider.value, '');
-    selected = read();
-  });
-  model.addEventListener('change', () => { selected = read(); });
-  const node = append(el('div', 'picker'),
-    append(el('label', 'provider'), el('span', 'field-label', 'Tutor'), provider),
-    append(el('label', 'provider'), el('span', 'field-label', 'Model'), model));
-  return { node, read };
+// Prefer whichever CLI is signed in when only Claude Code is.
+function firstProvider() {
+  return providerStatus?.codex === false && providerStatus.claude ? 'claude' : 'codex';
 }
 
 function startView() {
@@ -135,11 +115,11 @@ function startView() {
   target.setAttribute('aria-label', 'Mastery target');
   target.add(new Option('Independent · 4/5', '4'));
   target.add(new Option('Can teach it · 5/5', '5'));
-  const picker = providerPicker(selected ?? {
-    provider: providerStatus?.codex === false && providerStatus.claude ? 'claude' : 'codex'
-  });
+  const picker = choosePicker({ provider: firstProvider() });
+  startPicker = picker;
   const submit = el('button', 'button primary', 'Start diagnostic');
-  append(form, label, title, append(el('div', 'form-options'), picker.node,
+  append(form, label, title, append(el('div', 'form-options'),
+    append(el('div'), el('span', 'field-label', 'Tutor'), picker.node),
     append(el('label'), el('span', 'field-label', 'Mastery target'), target)), submit,
     el('p', 'small muted', 'Live lessons use the selected provider’s account. Progress saves locally after every turn.'));
   form.addEventListener('submit', event => {
@@ -212,7 +192,7 @@ function dashboardView() {
     const recent = topics.find(item => item.provider !== 'demo')?.provider;
     return profilePage(profile, {
       change: changeProfile, openTurn,
-      picker: () => providerPicker(selected ?? { provider: recent ?? 'codex' })
+      picker: () => choosePicker({ provider: recent ?? 'codex' })
     });
   }
   if (currentRoute() === 'new' || (!topics.length && currentRoute() !== 'reviews')) return startView();
@@ -248,7 +228,7 @@ function transcript(data) {
     const item = el('li');
     item.id = 'turn-' + turn.id;
     item.tabIndex = -1;
-    item.append(el('span', 'small muted', providers[turn.provider] + (turn.model ? ' · ' + turn.model : '') + ' · ' + asDate(turn.created)));
+    item.append(el('span', 'small muted', providers[turn.provider] + (turn.model ? ' · ' + parseModel(turn.model).name : '') + ' · ' + asDate(turn.created)));
     if (turn.answered) item.append(el('p', 'history-question', turn.answered.question));
     if (turn.action !== 'start') item.append(el('p', 'learner', turn.learner || actions[turn.action]));
     const current = index === count - 1;
@@ -323,7 +303,7 @@ function topicView() {
   panel.tabIndex = -1;
   append(panel, append(el('div', 'spread'), el('h2', '', 'Tutor'),
     provider === 'demo' ? el('span', 'tag', 'Offline demo') :
-      providerPicker(selected ?? { provider, model: history.at(-1).model }).node),
+      choosePicker({ provider, model: history.at(-1).model }).node),
     history.length > 1 && transcript(topic));
   const latest = history.at(-1);
   if (latest.learner && latest.action === 'answer') panel.append(el('p', 'learner', latest.learner));
@@ -348,6 +328,7 @@ function topicView() {
 
 function render() {
   disconnectMap();
+  startPicker = null;
   document.querySelector('#count').textContent = dashboard.topics.reduce((sum, item) => sum + item.due, 0) || '';
   for (const item of document.querySelectorAll('nav a')) {
     if (item.hash.slice(1) === currentRoute()) item.setAttribute('aria-current', 'page');
@@ -505,19 +486,8 @@ window.addEventListener('hashchange', () => {
 api('/api/providers').then(status => {
   providerStatus = status;
   showProviders();
-  if (!topic && !selected && !status.codex && status.claude) {
-    const select = document.querySelector('[data-kind=provider]');
-    if (select) {
-      select.value = 'claude';
-      fillModels(document.querySelector('[data-kind=model]'), 'claude', '');
-    }
-  }
+  updateTutors({ status });
+  if (!selected) startPicker?.set({ provider: firstProvider() });
 }).catch(() => { document.querySelector('#providers').textContent = 'Could not verify local sign-ins.'; });
-api('/api/models').then(models => {
-  providerModels = models;
-  for (const picker of document.querySelectorAll('.picker')) {
-    const [provider, model] = picker.querySelectorAll('select');
-    fillModels(model, provider.value, model.value);
-  }
-}).catch(() => {});
+api('/api/models').then(models => updateTutors({ models })).catch(() => {});
 load();

@@ -23,6 +23,12 @@ async function startServer(port) {
   await once(server, 'listening');
   origin = 'http://127.0.0.1:' + server.address().port;
 }
+async function chooseTutor(page, provider, model) {
+  await page.getByRole('button', { name: /^Tutor: / }).click();
+  await page.getByRole('radio', { name: provider === 'claude' ? /^Claude Code/ : /^Codex/ }).check();
+  await page.getByRole('radio', { name: model ?? /^Default/, exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+}
 async function stopServer() {
   const stopped = once(server, 'close');
   server.close();
@@ -46,7 +52,7 @@ try {
   await page.getByRole('heading', { name: 'Learn by reasoning.' }).waitFor();
   if (real) {
     await page.getByLabel('What do you want to learn?').fill('Reading and graphing linear functions from plotted points');
-    await page.getByLabel('Tutor provider').selectOption(primary);
+    await chooseTutor(page, primary);
     const accepted = page.waitForRequest(req => req.method() === 'POST');
     await page.getByRole('button', { name: 'Start diagnostic' }).click();
     await accepted;
@@ -55,11 +61,21 @@ try {
       await page.reload();
     }
   } else {
-    const model = page.getByLabel('Tutor model');
-    await page.getByLabel('Tutor provider').selectOption('claude');
-    await model.selectOption('claude-opus-5-5');
-    await page.getByLabel('Tutor provider').selectOption('codex');
-    assert.equal(await model.inputValue(), '');
+    const trigger = page.getByRole('button', { name: /^Tutor: / });
+    await chooseTutor(page, 'claude', 'Opus 5.5');
+    assert.equal(await trigger.getAttribute('aria-label'), 'Tutor: Claude Code, Opus 5.5');
+    // Arrow keys browse with the panel open. Enter confirms without submitting the form.
+    await trigger.click();
+    await page.waitForFunction(() => document.activeElement.value === 'claude-opus-5-5');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.getByRole('dialog').isVisible(), true);
+    await page.keyboard.press('Enter');
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    assert.equal(await trigger.getAttribute('aria-label'), 'Tutor: Claude Code, Opus 5.6');
+    await trigger.click();
+    const box = await page.getByRole('dialog').boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 390);
+    await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await page.getByRole('button', { name: 'Open offline demo' }).click();
   }
@@ -99,7 +115,7 @@ try {
   assert.equal(await page.locator('.prompt').textContent(), before);
   assert.equal(await page.locator('figure.visual').count(), initialVisual);
 
-  if (real) await page.getByLabel('Tutor provider').selectOption(alternate);
+  if (real) await chooseTutor(page, alternate);
   if (!real) {
     // Hold one reply so the transient UI can be checked even with the instant demo tutor.
     const endpoint = origin + '/api/topics/' + id;

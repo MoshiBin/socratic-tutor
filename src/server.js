@@ -22,6 +22,8 @@ const files = new Map([
   ['/workspace.js', ['public/workspace.js', 'text/javascript']],
   ['/profile.css', ['public/profile.css', 'text/css']],
   ['/profile.js', ['public/profile.js', 'text/javascript']],
+  ['/picker.css', ['public/picker.css', 'text/css']],
+  ['/picker.js', ['public/picker.js', 'text/javascript']],
   ['/style.css', ['public/style.css', 'text/css']],
   ['/skill-map.svg', ['assets/skill-map.svg', 'image/svg+xml']],
   ['/icon.svg', ['assets/icon.svg', 'image/svg+xml']]
