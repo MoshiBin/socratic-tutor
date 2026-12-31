@@ -8,7 +8,7 @@ import {
   MIN_ANSWERS, UPDATE_EVERY, mergeReading, profileView, readAnswers, setDismissed, tutorGuide, unreadAnswers
 } from './profile.js';
 import { openStore } from './store.js';
-import { ProviderError, providerStatus } from './providers.js';
+import { ProviderError, providerModels, providerStatus } from './providers.js';
 
 process.umask(0o077);
 const root = new URL('../', import.meta.url);
@@ -53,13 +53,16 @@ export function createServer({ dbPath, port = 4317 }) {
   let profileError = null;
   let probe;
   let probeExpiry = 0;
+  let models;
+  let modelsExpiry = 0;
 
   function replay(id, request) {
     const prior = store.priorTurn(id, request.id);
     if (!prior) return null;
     const { record, revision } = prior;
     if (request.action !== record.action || request.text !== record.learner ||
-        request.provider !== record.provider || (request.revision ?? 0) !== revision - 1 ||
+        request.provider !== record.provider || (request.model ?? null) !== (record.model ?? null) ||
+        (request.revision ?? 0) !== revision - 1 ||
         (request.action === 'focus' && request.skill !== record.task?.skill) ||
         (request.action === 'start' && request.target !== store.get(id).lesson.target)) {
       throw new HttpError(409, 'This request was already saved with different details. Reload the lesson.');
@@ -76,11 +79,11 @@ export function createServer({ dbPath, port = 4317 }) {
   }
 
   // Runs beside lesson turns, so reading past answers never delays the next question.
-  function updateProfile(provider) {
+  function updateProfile(provider, model) {
     if (profileUpdate) return;
     profileError = null;
     const { answers } = store.learnerRecord();
-    profileUpdate = readAnswers(answers, store.profile(), provider)
+    profileUpdate = readAnswers(answers, store.profile(), provider, model)
       .then(reading => store.saveProfile(mergeReading(store.profile(), reading, Date.now())))
       .catch(error => {
         profileError = error instanceof ProviderError ? error.message : 'The profile could not be updated.';
@@ -94,7 +97,7 @@ export function createServer({ dbPath, port = 4317 }) {
       const { answers } = store.learnerRecord();
       if (answers.length < MIN_ANSWERS) throw new HttpError(400, `Answer at least ${MIN_ANSWERS} questions first.`);
       if (!unreadAnswers(answers, store.profile()).length) throw new HttpError(400, 'There are no new answers to read.');
-      updateProfile(request.provider);
+      updateProfile(request.provider, request.model);
     } else if (request.action === 'note') {
       store.saveProfile({ ...store.profile(), note: request.text.trim() });
     } else {
@@ -123,7 +126,7 @@ export function createServer({ dbPath, port = 4317 }) {
     }
     if (request.provider !== 'demo' && request.action === 'answer' &&
         unreadAnswers(store.learnerRecord().answers, store.profile()).length >= UPDATE_EVERY) {
-      updateProfile(request.provider);
+      updateProfile(request.provider, request.model);
     }
     return store.detail(id);
   }
@@ -157,6 +160,13 @@ export function createServer({ dbPath, port = 4317 }) {
         }
         return reply(200, await probe);
       }
+      if (req.method === 'GET' && pathname === '/api/models') {
+        if (Date.now() >= modelsExpiry) {
+          models = providerModels();
+          modelsExpiry = Date.now() + 300000;
+        }
+        return reply(200, await models);
+      }
       if (req.method === 'GET' && pathname === '/api/pending') {
         return reply(200, { topicId: pending?.id ?? null, requestId: pending?.request.id ?? null });
       }
@@ -178,6 +188,7 @@ export function createServer({ dbPath, port = 4317 }) {
       const id = starting ? input.id : topicId;
       const request = starting ? { ...input, action: 'start', text: input.title.trim() } : { ...input, text: input.text.trim() };
       if (['start', 'answer'].includes(request.action) && !request.text) throw new HttpError(400, 'Enter some text first.');
+      if (request.provider === 'demo' && request.model) throw new HttpError(400, 'The offline demo has no model to choose.');
       const saved = replay(id, request);
       if (saved) return reply(200, saved);
       if (pending) {

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, writeFile, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conforms } from './contracts.js';
+import { conforms, modelSchema } from './contracts.js';
 
 export class ProviderError extends Error {}
 
@@ -16,7 +16,7 @@ const accountEnvironment = [
   'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy'
 ];
 
-function run(command, args, cwd, prompt) {
+function run(command, args, cwd, prompt, limit = 95000) {
   const probe = prompt === undefined;
   const env = Object.fromEntries(accountEnvironment.filter(key => process.env[key] !== undefined)
     .map(key => [key, process.env[key]]));
@@ -33,14 +33,14 @@ function run(command, args, cwd, prompt) {
         try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
       }
     }
-    const timer = setTimeout(() => stop('The tutor timed out. Retry this turn or choose another provider.'), probe ? 5000 : 95000);
+    const timer = setTimeout(() => stop('The tutor timed out. Retry this turn or choose another provider.'), probe ? 5000 : limit);
     child.once('error', error => {
       fault = new ProviderError(error.code === 'ENOENT' ? 'The selected tutor CLI is missing from PATH.' : 'Could not launch the tutor CLI.');
     });
     child.once('close', code => {
       clearTimeout(timer);
       if (fault) reject(fault);
-      else if (code !== 0) reject(new ProviderError('The tutor CLI failed. Check its sign-in and usage limits, or switch providers.'));
+      else if (code !== 0) reject(new ProviderError('The tutor CLI failed. Check its sign-in and usage limits, or choose another model or provider.'));
       else resolve(stdout);
     });
     if (probe) return;
@@ -62,8 +62,23 @@ export async function providerStatus() {
   return { codex: codex.status === 'fulfilled', claude: claude.status === 'fulfilled' };
 }
 
+// Claude Code has no command that lists models. These aliases follow the latest release of each.
+const claudeModels = ['fable', 'opus', 'sonnet', 'haiku']
+  .map(id => ({ id, name: id[0].toUpperCase() + id.slice(1) }));
+
+// An unreadable Codex catalog leaves only the CLI's default model to choose.
+export async function providerModels() {
+  let codex = [];
+  try {
+    const catalog = JSON.parse(await run('codex', ['debug', 'models'], tmpdir(), '', 10000));
+    codex = catalog.models.filter(model => model.visibility === 'list' && conforms(modelSchema, model.slug))
+      .map(model => ({ id: model.slug, name: String(model.display_name || model.slug) }));
+  } catch {}
+  return { codex, claude: claudeModels };
+}
+
 const adapters = {
-  async codex(prompt, schema, cwd) {
+  async codex(prompt, schema, cwd, model) {
     const output = join(cwd, 'response.json');
     const contract = join(cwd, 'schema.json');
     await writeFile(contract, JSON.stringify(schema));
@@ -73,18 +88,18 @@ const adapters = {
       '--no-subagents', '--no-read-memories', '--disable', 'shell_tool', '--disable', 'unified_exec',
       '--disable', 'plugins', '--disable', 'hooks', '--disable', 'multi_agent_v2',
       '--disable', 'image_generation', '--disable', 'view_image',
-      '--effort', 'low', '--json', '--output-schema', contract, '-o', output, '-'
+      '--effort', 'low', ...(model ? ['--model', model] : []), '--json', '--output-schema', contract, '-o', output, '-'
     ], cwd, prompt);
     const started = events.split('\n').filter(Boolean).map(line => JSON.parse(line))
       .find(event => event.type === 'thread.started');
     if ((await stat(output)).size > 256_000) throw new ProviderError('The tutor returned too much data. Retry this turn.');
     return { value: JSON.parse(await readFile(output, 'utf8')), ref: started?.thread_id };
   },
-  async claude(prompt, schema, cwd) {
+  async claude(prompt, schema, cwd, model) {
     const output = await run('claude', [
       '--print', '--safe-mode', '--output-format', 'json', '--json-schema', JSON.stringify(schema),
       '--tools', '', '--strict-mcp-config', '--setting-sources', '',
-      '--permission-mode', 'dontAsk', '--no-session-persistence'
+      '--permission-mode', 'dontAsk', '--no-session-persistence', ...(model ? ['--model', model] : [])
     ], cwd, prompt);
     const result = JSON.parse(output);
     if (result.is_error || result.subtype !== 'success') throw new ProviderError('Claude Code did not finish the request.');
@@ -92,10 +107,10 @@ const adapters = {
   }
 };
 
-export async function callAgent(provider, prompt, schema) {
+export async function callAgent(provider, prompt, schema, model) {
   const cwd = await mkdtemp(join(tmpdir(), 'socratic-agent-'));
   try {
-    const { value, ref } = await adapters[provider](prompt, schema, cwd);
+    const { value, ref } = await adapters[provider](prompt, schema, cwd, model);
     if (!conforms(schema, value)) throw new ProviderError('The tutor returned an invalid response. Retry this turn.');
     return { value, ref: typeof ref === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(ref) ? ref : null };
   } catch (error) {

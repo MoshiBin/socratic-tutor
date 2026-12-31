@@ -10,8 +10,9 @@ const apiRoot = '/api/topics';
 let topic;
 let dashboard;
 let profile;
-let selectedProvider;
+let selected;
 let providerStatus;
+let providerModels;
 let pending;
 let routeVersion = 0;
 let watchTimer;
@@ -73,7 +74,7 @@ function updateStatus() {
   screen.querySelector('.turn-pending')?.remove();
   if (pending) showWaiting(pending);
   else working.textContent = '';
-  for (const node of screen.querySelectorAll('[data-turn], form button, form input, form select, form textarea, .provider select')) {
+  for (const node of screen.querySelectorAll('[data-turn], form button, form input, form select, form textarea, .picker select')) {
     node.disabled = busy;
   }
 }
@@ -82,15 +83,36 @@ function showProviders() {
   if (!providerStatus) return;
   const status = id => providers[id] + (providerStatus[id] ? ' · signed in' : ' · check CLI sign-in');
   document.querySelector('#providers').textContent = status('codex') + '   /   ' + status('claude');
-  for (const option of document.querySelectorAll('.provider option')) option.textContent = status(option.value);
+  for (const option of document.querySelectorAll('[data-kind=provider] option')) option.textContent = status(option.value);
 }
 
-function providerSelect(value) {
-  const select = el('select');
-  select.setAttribute('aria-label', 'Tutor provider');
-  for (const id of ['codex', 'claude']) select.add(new Option(providers[id], id, false, value === id));
-  select.addEventListener('change', () => { selectedProvider = select.value; });
-  return append(el('label', 'provider'), el('span', 'field-label', 'Tutor'), select);
+function fillModels(select, provider, value) {
+  const models = providerModels?.[provider] ?? [];
+  select.replaceChildren(new Option('Default model', ''), ...models.map(model => new Option(model.name, model.id)));
+  // A saved choice stays selected while the list loads, or after it leaves the catalog.
+  if (value && !models.some(model => model.id === value)) select.add(new Option(value, value));
+  select.value = value;
+}
+
+function providerPicker(value) {
+  const provider = el('select');
+  provider.dataset.kind = 'provider';
+  provider.setAttribute('aria-label', 'Tutor provider');
+  for (const id of ['codex', 'claude']) provider.add(new Option(providers[id], id, false, value.provider === id));
+  const model = el('select');
+  model.dataset.kind = 'model';
+  model.setAttribute('aria-label', 'Tutor model');
+  fillModels(model, value.provider, value.model ?? '');
+  const read = () => ({ provider: provider.value, model: model.value || null });
+  provider.addEventListener('change', () => {
+    fillModels(model, provider.value, '');
+    selected = read();
+  });
+  model.addEventListener('change', () => { selected = read(); });
+  const node = append(el('div', 'picker'),
+    append(el('label', 'provider'), el('span', 'field-label', 'Tutor'), provider),
+    append(el('label', 'provider'), el('span', 'field-label', 'Model'), model));
+  return { node, read };
 }
 
 function startView() {
@@ -113,20 +135,22 @@ function startView() {
   target.setAttribute('aria-label', 'Mastery target');
   target.add(new Option('Independent · 4/5', '4'));
   target.add(new Option('Can teach it · 5/5', '5'));
-  const provider = providerSelect(selectedProvider ?? (providerStatus?.codex === false && providerStatus.claude ? 'claude' : 'codex'));
+  const picker = providerPicker(selected ?? {
+    provider: providerStatus?.codex === false && providerStatus.claude ? 'claude' : 'codex'
+  });
   const submit = el('button', 'button primary', 'Start diagnostic');
-  append(form, label, title, append(el('div', 'form-options'), provider,
+  append(form, label, title, append(el('div', 'form-options'), picker.node,
     append(el('label'), el('span', 'field-label', 'Mastery target'), target)), submit,
     el('p', 'small muted', 'Live lessons use the selected provider’s account. Progress saves locally after every turn.'));
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (title.value.trim()) start(title.value.trim(), provider.querySelector('select').value, Number(target.value));
+    if (title.value.trim()) start(title.value.trim(), picker.read(), Number(target.value));
     else title.focus();
   });
   const demo = dashboard.topics.find(item => item.provider === 'demo');
   const sample = experiment(() => {
     if (demo) location.hash = demo.id;
-    else start('Linear functions', 'demo', 4);
+    else start('Linear functions', { provider: 'demo' }, 4);
   }, demo);
   sample.querySelector('button').dataset.turn = '';
   return [append(el('div', 'intro'), el('h1', '', 'Learn by reasoning.'),
@@ -188,7 +212,7 @@ function dashboardView() {
     const recent = topics.find(item => item.provider !== 'demo')?.provider;
     return profilePage(profile, {
       change: changeProfile, openTurn,
-      picker: () => providerSelect(selectedProvider ?? recent ?? 'codex')
+      picker: () => providerPicker(selected ?? { provider: recent ?? 'codex' })
     });
   }
   if (currentRoute() === 'new' || (!topics.length && currentRoute() !== 'reviews')) return startView();
@@ -224,7 +248,7 @@ function transcript(data) {
     const item = el('li');
     item.id = 'turn-' + turn.id;
     item.tabIndex = -1;
-    item.append(el('span', 'small muted', providers[turn.provider] + ' · ' + asDate(turn.created)));
+    item.append(el('span', 'small muted', providers[turn.provider] + (turn.model ? ' · ' + turn.model : '') + ' · ' + asDate(turn.created)));
     if (turn.answered) item.append(el('p', 'history-question', turn.answered.question));
     if (turn.action !== 'start') item.append(el('p', 'learner', turn.learner || actions[turn.action]));
     const current = index === count - 1;
@@ -298,7 +322,8 @@ function topicView() {
   const panel = el('section', 'panel tutor');
   panel.tabIndex = -1;
   append(panel, append(el('div', 'spread'), el('h2', '', 'Tutor'),
-    provider === 'demo' ? el('span', 'tag', 'Offline demo') : providerSelect(selectedProvider ?? provider)),
+    provider === 'demo' ? el('span', 'tag', 'Offline demo') :
+      providerPicker(selected ?? { provider, model: history.at(-1).model }).node),
     history.length > 1 && transcript(topic));
   const latest = history.at(-1);
   if (latest.learner && latest.action === 'answer') panel.append(el('p', 'learner', latest.learner));
@@ -464,25 +489,35 @@ async function submit(body) {
   }
 }
 
-function start(title, provider, target) {
-  return submit({ id: crypto.randomUUID(), title, provider, target });
+function start(title, choice, target) {
+  return submit({ id: crypto.randomUUID(), title, ...choice, target });
 }
 
 function send(action, text = '', skill = null) {
-  return submit({ revision: topic.revision, id: crypto.randomUUID(), provider: selectedProvider ?? topic.provider, action, text, skill });
+  return submit({ revision: topic.revision, id: crypto.randomUUID(), ...(selected ?? { provider: topic.provider, model: topic.history.at(-1).model ?? null }), action, text, skill });
 }
 
 window.addEventListener('hashchange', () => {
-  selectedProvider = null;
+  selected = null;
   window.scrollTo(0, 0);
   load();
 });
 api('/api/providers').then(status => {
   providerStatus = status;
   showProviders();
-  if (!topic && !selectedProvider && !status.codex && status.claude) {
-    const select = document.querySelector('.provider select');
-    if (select) select.value = 'claude';
+  if (!topic && !selected && !status.codex && status.claude) {
+    const select = document.querySelector('[data-kind=provider]');
+    if (select) {
+      select.value = 'claude';
+      fillModels(document.querySelector('[data-kind=model]'), 'claude', '');
+    }
   }
 }).catch(() => { document.querySelector('#providers').textContent = 'Could not verify local sign-ins.'; });
+api('/api/models').then(models => {
+  providerModels = models;
+  for (const picker of document.querySelectorAll('.picker')) {
+    const [provider, model] = picker.querySelectorAll('select');
+    fillModels(model, provider.value, model.value);
+  }
+}).catch(() => {});
 load();

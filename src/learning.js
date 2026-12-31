@@ -378,7 +378,7 @@ export async function evaluateResponse(lesson, history, provider, request) {
     request: { learner: request.text }
   };
   const prompt = [rules, gradingRules, placing ? placementRules : '', 'Learner data (JSON):', JSON.stringify(context)];
-  return callAgent(provider, prompt.join('\n'), placing ? placementEvaluationSchema : evaluationSchema);
+  return callAgent(provider, prompt.join('\n'), placing ? placementEvaluationSchema : evaluationSchema, request.model);
 }
 
 export async function teach(lesson, history, provider, request, now = Date.now(), profile = null) {
@@ -395,7 +395,7 @@ export async function teach(lesson, history, provider, request, now = Date.now()
   async function ask(stage, instructions, schema, info) {
     if (provider === 'demo') return demoAgent(stage, info);
     const { value, ref } = await callAgent(provider,
-      `${rules}\n\nTask: ${instructions}\n\nLearner data (JSON): ${context()}`, schema);
+      `${rules}\n\nTask: ${instructions}\n\nLearner data (JSON): ${context()}`, schema, request.model);
     if (ref) refs.push({ stage, ref });
     return value;
   }
@@ -534,7 +534,7 @@ export async function teach(lesson, history, provider, request, now = Date.now()
 
   return {
     lesson, record: {
-      id: request.id, action: request.action, learner: request.text, tutor, provider, refs,
+      id: request.id, action: request.action, learner: request.text, tutor, provider, model: request.model ?? null, refs,
       profiled: Boolean(learnerProfile?.insights?.length),
       grade: evaluation, answered: request.action === 'answer' ? previous : null,
       levelBefore: evaluation ? levelBefore : null, levelAfter: evaluation ? answeredSkill.level : null,

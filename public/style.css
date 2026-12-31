@@ -86,6 +86,7 @@ nav a[aria-current], nav a:hover { color: var(--teal); text-decoration: underlin
 .new-topic .button { margin-top: 10px; }
 .form-options { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
 .form-options label { display: grid; gap: 5px; min-width: 0; }
+.form-options .picker { display: contents; }
 .field-label { font-weight: 630; font-size: .9rem; }
 input:not([type=range]), textarea, select { width: 100%; border: 1px solid #b8c8c3; border-radius: 9px; padding: 12px; background: #fff; }
 select { font-size: .88rem; padding: 10px 6px; }
@@ -117,9 +118,10 @@ progress::-moz-progress-bar { background: var(--teal); }
 .heading h1 { font-size: clamp(2rem,4vw,3.3rem); margin-top: 6px; }
 .mobile-map { display: none; }
 .lesson-grid { grid-template-columns: minmax(0,1.7fr) minmax(330px,1fr); align-items: start; }
+.tutor .picker { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 14px; max-width: 100%; }
 .tutor .provider { display: flex; align-items: center; gap: 7px; max-width: 100%; }
 .tutor .provider .field-label { flex: none; white-space: nowrap; }
-.tutor .provider select { width: auto; padding: 6px; }
+.tutor .provider select { min-width: 0; width: auto; padding: 6px; }
 .transcript { border-bottom: 1px solid var(--line); padding: 10px 0; font-size: .9rem; }
 .transcript ol { list-style: none; padding: 0 8px; max-height: 45vh; overflow-y: auto; }
 .transcript li { padding: 10px; }

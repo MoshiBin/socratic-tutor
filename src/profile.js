@@ -60,7 +60,7 @@ Describe learning behavior in these answers only. Never infer personality, intel
 background or emotions, and never use learning-style categories such as visual or auditory.
 Do not restate an insight listed in rejectedInsights. Respect statedPreferences. Write in the learner's language.`;
 
-export async function readAnswers(answers, state, provider) {
+export async function readAnswers(answers, state, provider, model) {
   const fresh = unreadAnswers(answers, state).slice(0, BATCH);
   const seen = answers.filter(answer => Object.hasOwn(state.readings, answer.key));
   const cited = new Set(state.insights.flatMap(insight => insight.evidence));
@@ -80,7 +80,7 @@ export async function readAnswers(answers, state, provider) {
       gradingNote: answer.evidence, misconception: answer.misconception, afterHelp: answer.assisted
     }))
   };
-  const { value } = await callAgent(provider, `${instructions}\n\nData (JSON): ${JSON.stringify(data)}`, profileSchema);
+  const { value } = await callAgent(provider, `${instructions}\n\nData (JSON): ${JSON.stringify(data)}`, profileSchema, model);
 
   // An answer the model skipped still counts as read, so one omission cannot trigger endless updates.
   const readings = Object.fromEntries(fresh.map(answer => [answer.key, null]));

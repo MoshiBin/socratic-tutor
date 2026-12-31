@@ -63,16 +63,21 @@ export const profileSchema = object({
 
 export const providerNames = ['codex', 'claude', 'demo'];
 const id = { type: 'string', pattern: '^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$' };
-export const startSchema = object({ id, title: text(100), target: integer(4, 5), provider: choice(...providerNames) });
-export const turnSchema = object({
+// Passed to a CLI as an argument, so it cannot start with a dash. Null or absent means the CLI's default.
+export const modelSchema = { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._:/\\[\\]-]{0,79}$' };
+const withModel = schema => ({ ...schema, properties: { ...schema.properties, model: optional(modelSchema) } });
+export const startSchema = withModel(object({
+  id, title: text(100), target: integer(4, 5), provider: choice(...providerNames)
+}));
+export const turnSchema = withModel(object({
   revision: integer(1, 1000000), id, provider: choice(...providerNames),
   action: choice('answer', 'hint', 'tell', 'continue', 'focus', 'easier', 'harder'),
   text: text(6000, 0), skill: optional(integer(1, 10))
-});
+}));
 
 export const profileRequestSchema = {
   anyOf: [
-    object({ action: choice('update'), provider: choice('codex', 'claude') }),
+    withModel(object({ action: choice('update'), provider: choice('codex', 'claude') })),
     object({ action: choice('note'), text: text(500, 0) }),
     object({ action: choice('dismiss', 'restore'), insight: id })
   ]

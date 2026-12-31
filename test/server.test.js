@@ -157,3 +157,48 @@ console.log(JSON.stringify({subtype:'success', session_id:'test-session',
   assert.equal(recovered.revision, 2);
   assert.equal(recovered.lesson.pending.question, 'What is the slope of y = -3x?');
 });
+
+test('the chosen model reaches the CLI, is saved with the turn and is listed per provider', async t => {
+  const { dir, get, post, restart } = await workspace(t);
+  const previousPath = process.env.PATH;
+  process.env.PATH = dir;
+  t.after(() => { process.env.PATH = previousPath; });
+  await writeFile(join(dir, 'codex'), `#!${process.execPath}
+console.log(JSON.stringify({ models: [
+  { slug: 'listed-model', display_name: 'Listed Model', visibility: 'list' },
+  { slug: 'hidden-model', display_name: 'Hidden Model', visibility: 'hide' },
+  { slug: '--unsafe', display_name: 'Unsafe', visibility: 'list' }
+] }));
+`, { mode: 0o700 });
+  await writeFile(join(dir, 'claude'), `#!${process.execPath}
+const fs = require('node:fs');
+const flag = process.argv.indexOf('--model');
+fs.appendFileSync(__dirname + '/models', (flag < 0 ? 'default' : process.argv[flag + 1]) + '\\n');
+const schema = JSON.parse(process.argv[process.argv.indexOf('--json-schema') + 1]);
+const curriculum = { branches: [{title: 'Basics', skills: [{title: 'Reading slope', goal: 'Read slope on a chart', prerequisites: []}]}] };
+const question = { lead: '', question: 'What is the slope of y = 2x?', visual: null };
+console.log(JSON.stringify({subtype:'success', session_id:'test-session',
+  structured_output: schema.properties.branches ? curriculum : question}));
+`, { mode: 0o700 });
+
+  const models = await get('/api/models');
+  assert.deepEqual(models.codex, [{ id: 'listed-model', name: 'Listed Model' }]);
+  assert.ok(models.claude.some(model => model.id === 'opus'));
+
+  const topic = { id: randomUUID(), provider: 'claude', model: 'opus', title: 'Reading a slope', target: 4 };
+  assert.equal((await post('/api/topics', { ...topic, model: '--help' })).status, 400);
+  assert.equal((await post('/api/topics', { ...topic, provider: 'demo' })).status, 400);
+  const created = await post('/api/topics', topic);
+  assert.equal(created.status, 201);
+  const snapshot = await created.json();
+  assert.equal(snapshot.history[0].model, 'opus');
+  assert.equal(await readFile(join(dir, 'models'), 'utf8'), 'opus\nopus\n');
+
+  await restart();
+  assert.deepEqual(await (await post('/api/topics', topic)).json(), snapshot);
+  assert.equal((await post('/api/topics', { ...topic, model: 'sonnet' })).status, 409);
+
+  const other = await post('/api/topics', { ...topic, id: randomUUID(), model: null });
+  assert.equal((await other.json()).history[0].model, null);
+  assert.equal(await readFile(join(dir, 'models'), 'utf8'), 'opus\nopus\ndefault\ndefault\n');
+});

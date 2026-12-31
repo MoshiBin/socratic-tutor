@@ -36,10 +36,10 @@ function status(profile, { change, picker }) {
   line.setAttribute('role', 'status');
   bar.append(line);
   if (!updating && unread && answers >= minimum) {
-    const select = picker();
-    bar.append(append(el('div', 'profile-actions'), select, button(updated ? 'Update profile' : 'Create profile', 'button primary', event => {
+    const choice = picker();
+    bar.append(append(el('div', 'profile-actions'), choice.node, button(updated ? 'Update profile' : 'Create profile', 'button primary', event => {
       event.currentTarget.disabled = true;
-      change({ action: 'update', provider: select.querySelector('select').value });
+      change({ action: 'update', ...choice.read() });
     })));
   }
   if (updated && profile.topics.length === 1) {
