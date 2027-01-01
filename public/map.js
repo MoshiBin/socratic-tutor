@@ -9,6 +9,7 @@ export function disconnectMap() {
 function placementLabel(skill) {
   const estimate = estimatedLevel(skill);
   if (estimate) return 'Looks like ' + estimate + '/5';
+  if (skill.unused) return 'New to you';
   return skill.checks ? 'Level not clear yet' : 'Not checked yet';
 }
 
@@ -113,13 +114,13 @@ export function skillMap(topic, send, showTurn) {
   if (phase === 'diagnostic') {
     const count = skills.length >= 4 ? 5 : 4;
     append(header, progress(100 * lesson.diagnosticIndex / count, 'Diagnostic progress'),
-      el('b', '', lesson.diagnosticIndex + ' of ' + count + ' answered'));
+      el('b', '', lesson.diagnosticIndex + ' of ' + count + ' done'));
     return append(panel, el('p', 'map-intro muted', 'Your first estimates appear once you finish the diagnostic. It samples a few skills, so the rest will show as not checked yet.'));
   }
   const focus = pending?.skill ?? lesson.focus;
   const { percent, ...counts } = mapEvidence(lesson);
   if (percent === null) {
-    const labels = [['confirmed', 'confirmed'], ['estimated', 'estimated'], ['unclear', 'not clear yet'], ['unchecked', 'not checked yet']];
+    const labels = [['confirmed', 'confirmed'], ['estimated', 'estimated'], ['unclear', 'not clear yet'], ['unused', 'new to you'], ['unchecked', 'not checked yet']];
     header.append(el('p', 'map-counts', labels.filter(([key]) => counts[key])
       .map(([key, label]) => (counts[key] + ' ' + label).replaceAll(' ', '\u00a0')).join(' · ')));
   } else append(header, progress(percent, 'Confirmed progress toward target'), el('b', '', percent + '% confirmed'));

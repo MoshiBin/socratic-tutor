@@ -175,9 +175,9 @@ function recommendations(items) {
 function topicCard(item) {
   const card = link('', '#' + item.id, 'panel topic-card');
   const diagnostic = item.phase === 'diagnostic';
-  const state = diagnostic ? item.attempts + ' answered' :
+  const state = diagnostic ? item.diagnosticIndex + ' of ' + (item.skills >= 4 ? 5 : 4) + ' done' :
     item.progress === null ? item.checked + ' of ' + item.skills + ' skills checked' : item.progress + '% to target';
-  const diagnosticProgress = 100 * item.attempts / (item.skills >= 4 ? 5 : 4);
+  const diagnosticProgress = 100 * item.diagnosticIndex / (item.skills >= 4 ? 5 : 4);
   append(card, append(el('div', 'spread small'), el('span', 'tag', phases[item.phase]), el('span', 'muted', providers[item.provider])),
     el('h3', '', item.title), el('p', 'muted', item.phase === 'diagnostic' ? 'Finding your starting level' : item.currentSkill),
     diagnostic ? progress(diagnosticProgress, 'Diagnostic progress') :
@@ -225,7 +225,7 @@ function transcript(data) {
   const count = data.history.length;
   const details = append(el('details', 'transcript'), el('summary', '', 'Lesson history · ' + count + (count === 1 ? ' turn' : ' turns')));
   const list = el('ol');
-  const actions = { harder: 'Harder question', easier: 'Easier question', focus: 'Changed focus', continue: 'Continued lesson', hint: 'Requested a hint', tell: 'Requested explanation' };
+  const actions = { skip: 'Haven’t used this yet', harder: 'Harder question', easier: 'Easier question', focus: 'Changed focus', continue: 'Continued lesson', hint: 'Requested a hint', tell: 'Requested explanation' };
   for (const [index, turn] of data.history.entries()) {
     const item = el('li');
     item.id = 'turn-' + turn.id;
@@ -271,6 +271,8 @@ function responseForm(lesson) {
       options.append(button(name, 'text-button', () => send(action)));
     }
     row.append(options);
+  } else if (lesson.pending.mode === 'diagnostic') {
+    row.append(button('I haven’t used this yet', 'text-button', () => send('skip')));
   }
   row.append(el('button', 'button primary', 'Send response'));
   form.addEventListener('submit', event => {

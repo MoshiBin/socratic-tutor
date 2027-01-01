@@ -136,7 +136,7 @@ export function openStore(path) {
       return {
         id: row.id, title: row.title, provider: row.provider, phase: lesson.phase,
         currentSkill: current?.title ?? null, question: lesson.pending?.question ?? null,
-        attempts: lesson.attempts, target: lesson.target, revision: row.revision,
+        attempts: lesson.attempts, diagnosticIndex: lesson.diagnosticIndex, target: lesson.target, revision: row.revision,
         progress: percent, checked: lesson.skills.length - unchecked,
         skills: lesson.skills.length, due: reviewsDue(lesson).length, updated: row.updated
       };

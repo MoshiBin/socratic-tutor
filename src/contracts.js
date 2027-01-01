@@ -71,7 +71,7 @@ export const startSchema = withModel(object({
 }));
 export const turnSchema = withModel(object({
   revision: integer(1, 1000000), id, provider: choice(...providerNames),
-  action: choice('answer', 'hint', 'tell', 'continue', 'focus', 'easier', 'harder'),
+  action: choice('answer', 'skip', 'hint', 'tell', 'continue', 'focus', 'easier', 'harder'),
   text: text(6000, 0), skill: optional(integer(1, 10))
 }));
 

@@ -146,7 +146,7 @@ export function demoAgent(stage, { lesson, plan, request, evaluation } = {}) {
       'Multiply the hourly rate by the hours, then add the one-time fee.'
     ];
     lead = `The previous answer was ${result}. ${reasoning[previous.skill - 1]}`;
-  } else if (request.action === 'hint' || (plan.assisted && evaluation?.verdict === 'incorrect')) {
+  } else if (request.action === 'hint' || (plan.assisted && (evaluation?.verdict === 'incorrect' || lesson.skills[plan.skill - 1].unused))) {
     lead = hints[plan.skill - 1];
   } else if (previousPractice && evaluation?.verdict === 'correct' && plan.mode === 'practice') {
     lead = evaluation.evidence;

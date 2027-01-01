@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyAnswer, createLesson, diagnosticLead, placementSummary, planQuestion, reviewsDue, teach } from '../src/learning.js';
+import { applyAnswer, createLesson, diagnosticLead, placementSummary, planQuestion, reviewsDue, skipQuestion, teach } from '../src/learning.js';
 import { checksToConfirm, estimatedLevel, mapEvidence } from '../public/evidence.js';
 import { openStore } from '../src/store.js';
 import { questionSchema, conforms } from '../src/contracts.js';
@@ -65,8 +65,8 @@ test('placement credits demonstrated reasoning beyond prompt difficulty and adap
   for (let index = 0; index < 5; index++) {
     lesson.pending = { ...planQuestion(lesson, now), question: 'Scenario ' + index };
     if (index === 0) assert.equal(lesson.pending.level, 1);
-    if (index === 1) assert.equal(lesson.pending.level, 4);
-    if (index === 4) assert.equal(lesson.pending.level, 5);
+    if (index === 1) assert.equal(lesson.pending.level, 2);
+    if (index === 4) assert.equal(lesson.pending.level, 3);
     applyAnswer(lesson, index === 2 ? { ...strong, verdict: 'partial', demonstratedLevel: 3 } : {
       ...strong, relatedEvidence: [{ skill: 5, demonstratedLevel: 3, evidence: 'Explained extrapolation.' }]
     }, now);
@@ -99,7 +99,7 @@ test('one answer gives an estimate, a miss clears it, and neither counts as prog
   assert.deepEqual(lesson.skills.map(skill => skill.level), [0, 0, 0, 0, 0]);
   assert.equal(checksToConfirm(lesson.skills[0]), 1);
   assert.equal(checksToConfirm(lesson.skills[1]), 2);
-  assert.deepEqual(mapEvidence(lesson), { confirmed: 0, estimated: 3, unclear: 2, unchecked: 0, percent: null });
+  assert.deepEqual(mapEvidence(lesson), { confirmed: 0, estimated: 3, unclear: 2, unused: 0, unchecked: 0, percent: null });
   const summary = placementSummary(lesson);
   assert.match(summary, /^From your answers — correct evidence\. partial evidence\. Estimated/);
   assert.match(summary, /Coordinates \(4\/5\), Slope \(3\/5\), Projection \(2\/5\)/);
@@ -110,13 +110,93 @@ test('one answer gives an estimate, a miss clears it, and neither counts as prog
 
 test('the percentage waits for a level on every skill, and older lessons keep their estimates', () => {
   const lesson = createLesson('Lines', 4, broad);
-  assert.deepEqual(mapEvidence(lesson), { confirmed: 0, estimated: 0, unclear: 0, unchecked: 5, percent: null });
-  assert.match(placementSummary(lesson), /^These few questions didn’t settle.*Not checked yet — 5 skills\./);
+  assert.deepEqual(mapEvidence(lesson), { confirmed: 0, estimated: 0, unclear: 0, unused: 0, unchecked: 5, percent: null });
+  assert.match(placementSummary(lesson), /^Not checked yet — 5 skills\./);
+  lesson.skills[0].checks = 1;
+  assert.match(placementSummary(lesson), /^These few questions didn’t settle.*Not checked yet — 4 skills\./);
   lesson.skills[1].probeLevel = 3;
   assert.equal(estimatedLevel(lesson.skills[1]), 3);
   for (const skill of lesson.skills) skill.level = 2;
   assert.equal(mapEvidence(lesson).percent, 50);
   assert.equal(mapEvidence(lesson).estimated, 0);
+});
+
+test('the diagnostic climbs one level at a time, holds after a partial answer and drops two after a miss', () => {
+  const levels = (verdicts, skills = branches) => {
+    const lesson = createLesson('Lines', 4, skills);
+    return verdicts.map((verdict, index) => {
+      lesson.pending = { ...planQuestion(lesson, now), question: 'Scenario ' + index };
+      applyAnswer(lesson, { ...grade, verdict, demonstratedLevel: verdict === 'correct' ? 4 : 0 }, now);
+      return lesson.pending.level;
+    });
+  };
+  assert.deepEqual(levels(['correct', 'correct', 'correct', 'correct']), [1, 2, 3, 4]);
+  assert.deepEqual(levels(['correct', 'correct', 'incorrect', 'correct']), [1, 2, 3, 1]);
+  assert.deepEqual(levels(['correct', 'partial', 'correct', 'correct']), [1, 2, 2, 3]);
+  assert.deepEqual(levels(['correct', 'correct', 'correct', 'correct', 'correct'], broad), [1, 2, 2, 2, 3]);
+});
+
+test('a miss after a strong answer eases the practice that follows', () => {
+  const lesson = createLesson('Slope', 4, branches);
+  for (const verdict of ['correct', 'incorrect', 'incorrect', 'incorrect']) {
+    lesson.pending = { ...planQuestion(lesson, now), question: 'Task ' + lesson.attempts };
+    applyAnswer(lesson, { ...grade, verdict, demonstratedLevel: verdict === 'correct' ? 4 : 0 }, now);
+  }
+  lesson.phase = 'practice';
+  assert.equal(planQuestion(lesson, now).level, 1);
+});
+
+test('skipping an unused skill records no miss, is not asked again and opens practice with help', async () => {
+  const start = await teach(undefined, [], 'demo', { action: 'start', text: 'Linear functions', target: 4 }, now);
+  let { lesson } = start;
+  const turn = async (action, text = '') => {
+    const result = await teach(lesson, [], 'demo', { action, text, skill: null }, now);
+    lesson = result.lesson;
+    return result.record;
+  };
+  const skipped = await turn('skip');
+  assert.equal(skipped.grade, null);
+  assert.equal(skipped.answered, null);
+  assert.equal(lesson.attempts, 0);
+  assert.equal(lesson.skills[0].checks, 0);
+  assert.equal(lesson.skills[0].misses, 0);
+  for (const skill of [2, 3, 4]) {
+    assert.equal(lesson.pending.skill, skill);
+    await turn('answer', solveDemoTask(lesson.pending));
+  }
+  assert.equal(lesson.pending.skill, 2);
+  await turn('answer', solveDemoTask(lesson.pending));
+  assert.equal(lesson.phase, 'placement');
+  assert.equal(mapEvidence(lesson).unused, 1);
+  assert.match(placementSummary(lesson), /New to you — Read coordinates\./);
+  await turn('continue');
+  assert.equal(lesson.pending.skill, 1);
+  assert.equal(lesson.pending.assisted, true);
+  assert.ok(lesson.pending.lead);
+  await assert.rejects(turn('skip'), /only during the diagnostic/);
+  await turn('answer', solveDemoTask(lesson.pending));
+  assert.equal(lesson.skills[0].level, 0);
+  assert.equal(lesson.skills[0].unused, undefined);
+  assert.equal(lesson.pending.assisted, false);
+});
+
+test('the diagnostic ends early when every sampled skill is new', () => {
+  for (const [skills, count] of [[branches, 1], [broad, 4]]) {
+    const lesson = createLesson('Lines', 4, skills);
+    for (let i = 0; i < count; i++) {
+      assert.equal(lesson.phase, 'diagnostic');
+      lesson.pending = planQuestion(lesson, now);
+      skipQuestion(lesson, now);
+    }
+    assert.equal(lesson.phase, 'placement');
+    assert.equal(lesson.focus, 1);
+  }
+  const lesson = createLesson('Slope', 4, branches);
+  attempt(lesson, { question: 'First' });
+  lesson.pending = planQuestion(lesson, now);
+  skipQuestion(lesson, now);
+  assert.equal(lesson.phase, 'placement');
+  assert.equal(lesson.skills[0].unused, undefined);
 });
 
 test('an easy prompt alone cannot confer mastery and complete placement leads into the final', () => {
@@ -156,7 +236,7 @@ test('diagnostic stays in the first branch, preserves single-check evidence and 
     probes.push([task.skill, task.level]);
     attempt(lesson, { question: 'Probe ' + index });
   }
-  assert.deepEqual(probes, [[1, 1], [2, 2], [3, 3], [4, 4], [1, 4]]);
+  assert.deepEqual(probes, [[1, 1], [2, 2], [3, 2], [4, 2], [1, 3]]);
   assert.equal(lesson.phase, 'placement');
   assert.equal(planQuestion(lesson, now + 86400000), null);
   assert.deepEqual(lesson.skills.map(skill => skill.level), [1, 0, 0, 0, 0]);

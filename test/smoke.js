@@ -178,12 +178,18 @@ try {
     }
   } else {
     assert.equal(next.lesson.misconceptions.length, 1);
+    const skip = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith(id));
+    await page.getByRole('button', { name: 'I haven’t used this yet' }).click();
+    next = await (await skip).json();
+    await waitForLesson(() => document.querySelector('#screen').getAttribute('aria-busy') === 'false');
+    assert.equal(next.revision, 3);
+    assert.equal(next.lesson.attempts, 1);
     while (next.lesson.phase === 'diagnostic') {
       next = await respond('I am unsure how to work that out.', next.revision + 1);
     }
     await page.getByRole('heading', { name: 'Linear foundations' }).waitFor();
     const graph = page.locator('.graph');
-    assert.match(await page.locator('.map-counts').textContent(), /^4\snot\sclear\syet$/);
+    assert.match(await page.locator('.map-counts').textContent(), /^3\snot\sclear\syet · 1\snew\sto\syou$/);
     assert.equal(await page.locator('.map-header progress').count(), 0);
     assert.equal(await graph.locator('.skill-node').count(), 4);
     await graph.getByRole('button', { name: /Build a linear model/ }).click();

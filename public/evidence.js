@@ -15,10 +15,12 @@ export function checksToConfirm(skill) {
 export function mapEvidence({ skills, target }) {
   const confirmed = skills.filter(skill => skill.level).length;
   const estimated = skills.filter(estimatedLevel).length;
-  const unclear = skills.filter(skill => !skill.level && !estimatedLevel(skill) && skill.checks).length;
+  const open = skills.filter(skill => !skill.level && !estimatedLevel(skill));
+  const unused = open.filter(skill => skill.unused).length;
+  const unclear = open.filter(skill => skill.checks && !skill.unused).length;
   const score = skills.reduce((sum, skill) => sum + Math.min(target, skill.level), 0);
   return {
-    confirmed, estimated, unclear, unchecked: skills.length - confirmed - estimated - unclear,
+    confirmed, estimated, unclear, unused, unchecked: open.length - unclear - unused,
     // Until every skill has a level, a percentage would count missing evidence as a low score.
     percent: confirmed === skills.length ? Math.round(100 * score / (skills.length * target)) : null
   };

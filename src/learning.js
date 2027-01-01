@@ -73,6 +73,8 @@ function schedule(lesson, skill, now) {
 function practiceTask(skill, assisted = false) {
   const next = Math.min(5, skill.level + 1);
   const level = assisted ? next : Math.max(next, skill.probeLevel ?? 0);
+  // A skill the learner has not used opens with an introduction, so that first answer is not independent.
+  assisted ||= Boolean(skill.unused);
   return { mode: 'practice', skill: skill.id, level, assisted, recall: !assisted };
 }
 
@@ -80,25 +82,24 @@ function reviewTask(skill) {
   return { mode: 'review', skill: skill.id, level: skill.level, assisted: false, recall: true };
 }
 
-function diagnosticTasks(skills) {
-  const first = skills.filter(skill => skill.branch === 0);
+// Samples the first branch, then returns to those skills in order. Null when the diagnostic is over.
+function diagnosticTask({ skills, diagnosticIndex: index, nextProbe = 1 }) {
   const probes = skills.length >= 4 ? 5 : 4;
-  const breadth = Math.min(probes - 1, first.length);
-  return Array.from({ length: probes }, (_, index) => ({
-    mode: 'diagnostic', skill: first[index % breadth].id,
-    level: Math.min(index + 1, 4), assisted: false, recall: true
-  }));
+  const sampled = skills.filter(skill => skill.branch === 0).slice(0, probes - 1);
+  const returning = index >= sampled.length;
+  // Never return to a skill the learner has not used.
+  const pool = returning ? sampled.filter(skill => !skill.unused) : sampled;
+  if (index >= probes || !pool.length) return null;
+  return {
+    mode: 'diagnostic', skill: pool[returning ? (index - sampled.length) % pool.length : index].id,
+    // A strong answer about one skill says little about the next, so each new skill starts gently.
+    level: returning ? nextProbe : Math.min(2, nextProbe), assisted: false, recall: true
+  };
 }
 
 export function planQuestion(lesson, now = Date.now()) {
   const { phase, skills } = lesson;
-  if (phase === 'diagnostic') {
-    const task = diagnosticTasks(skills)[lesson.diagnosticIndex];
-    const skill = findSkill(lesson, task.skill);
-    if (skill.probeLevel === 4 && lesson.target === 5) task.level = 5;
-    else if (lesson.nextProbe) task.level = Math.max(skill.probeLevel ?? 1, lesson.nextProbe);
-    return task;
-  }
+  if (phase === 'diagnostic') return diagnosticTask(lesson);
   if (phase === 'final') {
     const next = skills[lesson.final.length];
     return { mode: phase, skill: next?.id ?? skills.at(-1).id, level: lesson.target, integrative: !next, assisted: false, recall: true };
@@ -178,7 +179,11 @@ function confirmPlacement(lesson, skill, now) {
 
 function finishPlacement(lesson, now) {
   delete lesson.nextProbe;
-  for (const skill of lesson.skills) confirmPlacement(lesson, skill, now);
+  for (const skill of lesson.skills) {
+    confirmPlacement(lesson, skill, now);
+    // Skipping a follow-up does not make a skill new if the learner already answered a question on it.
+    if (skill.checks) delete skill.unused;
+  }
   const next = lesson.skills.find(skill => skill.level < lesson.target);
   lesson.phase = next ? 'placement' : 'final';
   if (next) lesson.focus = next.id;
@@ -187,22 +192,35 @@ function finishPlacement(lesson, now) {
 export function placementSummary(lesson) {
   const focus = findSkill(lesson, lesson.focus);
   const reading = skill => skill.level || estimatedLevel(skill);
-  const list = (label, skills) => skills.length
-    ? label + ' — ' + skills.map(skill => skill.title + ' (' + reading(skill) + '/5)').join(', ') + '.' : '';
+  const list = (label, skills, rated = true) => skills.length
+    ? label + ' — ' + skills.map(skill => skill.title + (rated ? ' (' + reading(skill) + '/5)' : '')).join(', ') + '.' : '';
   const shown = lesson.skills.filter(skill => skill.shown && reading(skill))
     .sort((a, b) => reading(b) - reading(a)).slice(0, 2).map(skill => skill.shown);
-  const { confirmed, estimated, unchecked } = mapEvidence(lesson);
+  const { confirmed, estimated, unclear, unchecked } = mapEvidence(lesson);
   const summary = [
     shown.length ? 'From your answers — ' + shown.join(' ') : '',
     list('Confirmed', lesson.skills.filter(skill => skill.level)),
     list('Estimated, to confirm as you practice', lesson.skills.filter(estimatedLevel)),
-    confirmed || estimated ? '' : 'These few questions didn’t settle your starting levels. Practice will fill them in.',
+    confirmed || estimated || !unclear ? '' : 'These few questions didn’t settle your starting levels. Practice will fill them in.',
+    list('New to you', lesson.skills.filter(skill => skill.unused && !reading(skill)), false),
     unchecked ? 'Not checked yet — ' + unchecked + (unchecked === 1 ? ' skill.' : ' skills.') : ''
   ].filter(Boolean).join(' ');
   const next = focus.level === 4 && lesson.target === 5
     ? 'Next, try explaining an edge case to demonstrate level 5.'
     : 'I suggest starting with ' + focus.title + '.';
   return summary + ' ' + next + ' You can choose another skill on the map.';
+}
+
+function advanceDiagnostic(lesson, now) {
+  lesson.diagnosticIndex++;
+  if (!diagnosticTask(lesson)) finishPlacement(lesson, now);
+}
+
+// The learner has not met this skill. That says where to start, so it is neither an attempt nor a miss.
+export function skipQuestion(lesson, now = Date.now()) {
+  findSkill(lesson, lesson.pending.skill).unused = true;
+  lesson.nextProbe = Math.max(1, lesson.pending.level - 1);
+  advanceDiagnostic(lesson, now);
 }
 
 // The latest unaided answer sets a skill's estimate. Remarks in other answers count only until then.
@@ -247,6 +265,7 @@ export function applyAnswer(lesson, evaluation, now = Date.now()) {
   const clean = passed && evaluation.independent && !question.assisted;
   lesson.attempts++;
   skill.checks = (skill.checks ?? 0) + 1;
+  delete skill.unused;
   if (!passed) skill.misses = (skill.misses ?? 0) + 1;
   if (!passed || clean) recordMisconception(lesson, skill, evaluation, passed);
   // A question can reuse the same wording with genuinely different observations.
@@ -276,6 +295,8 @@ export function applyAnswer(lesson, evaluation, now = Date.now()) {
     }
   }
 
+  // Ease off after a miss instead of returning to the hardest level the skill ever reached.
+  if (evaluation.verdict === 'incorrect' && skill.probeLevel) skill.probeLevel = Math.max(1, skill.probeLevel - 2);
   if (!question.assisted) {
     const level = evidence.level ?? question.level;
     if (clean) recordEstimate(skill, level, evaluation.evidence);
@@ -286,13 +307,14 @@ export function applyAnswer(lesson, evaluation, now = Date.now()) {
   }
 
   if (question.mode === 'diagnostic') {
-    if (rated) lesson.nextProbe = clean ? Math.min(4, evidence.level + 1) : Math.max(1, question.level - 1);
+    // One step up at a time, two down after a miss. A partial answer holds the level.
+    if (clean) lesson.nextProbe = Math.min(4, question.level + 1);
+    else lesson.nextProbe = evaluation.verdict === 'incorrect' ? Math.max(1, question.level - 2) : question.level;
     if (clean && !repeated && evidence.level !== 0) {
       skill.placement.push(evidence.level ?? question.level);
       skill.credit.push(evidence);
     }
-    lesson.diagnosticIndex++;
-    if (lesson.diagnosticIndex === diagnosticTasks(lesson.skills).length) finishPlacement(lesson, now);
+    advanceDiagnostic(lesson, now);
   } else if (question.mode === 'review') {
     lesson.lastReview = lesson.attempts;
     if (clean) {
@@ -477,6 +499,12 @@ export async function teach(lesson, history, provider, request, now = Date.now()
     }
   }
 
+  if (request.action === 'skip') {
+    if (previous?.mode !== 'diagnostic') throw new LessonError('You can skip a question only during the diagnostic.');
+    skipQuestion(lesson, now);
+    guidance += ' The learner has not used the previous skill yet. Move on to the next task without comment.';
+  }
+
   if (request.action === 'focus') {
     if (!['placement', 'practice'].includes(lesson.phase) || !findSkill(lesson, request.skill)) throw new LessonError('Choose a skill during placement or practice.');
     if (previous?.mode === 'review') throw new LessonError('Finish this question before switching skills.');
@@ -519,6 +547,9 @@ export async function teach(lesson, history, provider, request, now = Date.now()
       recall: plan.recall, integrative: plan.integrative ?? false
     };
     const goal = findSkill(lesson, plan.skill);
+    if (plan.mode === 'practice' && goal.unused) {
+      guidance += ' The learner has not used this skill yet. Introduce it in lead with two or three plain sentences and an everyday use, then ask one simple question that builds on them.';
+    }
     const visualRule = 'When it helps the current question, add a plot with ordered numeric points or a sequence of 2–6 short diagram steps, with a plain-language description. For a topic explicitly about reading or graphing functions, open the diagnostic with an appropriate plot as the stimulus for the first question. Treat a learner request to visualize the current question as a request for a visual if appropriate. Never label or explain the answer in a visual. Provide exactly one plot or steps, or use null for the visual.';
     // Assessments stay comparable. They honor stated preferences but not inferred ones.
     if (profile && provider !== 'demo') {
@@ -528,7 +559,10 @@ export async function teach(lesson, history, provider, request, now = Date.now()
     const questionInstructions = `${guidance}
       The next task is ${JSON.stringify(task)}. Target lesson.skills entry with id ${goal.id}.
       lesson.pending is the preceding question, never the next one. Vary the case and the reasoning being tested.
-      For recall=true give no cues. Adapt to the evidence in prior answers. At level 4 require
+      For recall=true give no cues. Adapt to the evidence in prior answers. Match the question to the task level.
+      At level 1 ask what something is for or when it is used. At level 2 ask the learner to follow or predict
+      one step in a familiar, everyday case. At level 3 ask them to apply it to one routine problem. Below level 4
+      do not require internals, trade-offs, edge cases or several parts. At level 4 require
       independent application or explanation in a fresh situation. At level 5 challenge the learner
       to explain an edge case. Avoid rechecking mere terminology after substantive reasoning.
       A review is unannounced.
