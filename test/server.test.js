@@ -68,7 +68,9 @@ test('demo survives restart, hides diagnostic feedback and links recommendations
     saved = await reply.json();
   }
   assert.equal(saved.lesson.phase, 'placement');
-  const { suggestions } = await get('/api/topics');
+  const { suggestions, topics } = await get('/api/topics');
+  assert.equal(topics[0].progress, null);
+  assert.equal(topics[0].checked, 4);
   assert.equal(suggestions[0].sourceTurnId, answer.id);
   assert.equal(suggestions[0].fromId, topic.id);
 });

@@ -1,4 +1,5 @@
 import { el, append, button, levels, progress } from './workspace.js';
+import { checksToConfirm, estimatedLevel, mapEvidence } from './evidence.js';
 
 let observer;
 export function disconnectMap() {
@@ -6,9 +7,9 @@ export function disconnectMap() {
 }
 
 function placementLabel(skill) {
-  if (skill.credit.length) return 'Needs confirmation';
-  if (skill.probeLevel || skill.checks) return 'Needs evidence';
-  return 'Unplaced';
+  const estimate = estimatedLevel(skill);
+  if (estimate) return 'Looks like ' + estimate + '/5';
+  return skill.checks ? 'Level not clear yet' : 'Not checked yet';
 }
 
 function nodeStatus(skill, target, focused, due) {
@@ -16,9 +17,7 @@ function nodeStatus(skill, target, focused, due) {
   if (due) return ['pending', 'Review due'];
   if (skill.level >= target) return ['complete', 'At target'];
   if (skill.level) return ['started', ''];
-  if (skill.credit.length) return ['pending', 'Unconfirmed'];
-  if (skill.probeLevel || skill.checks) return ['pending', 'Needs evidence'];
-  return ['new', 'Unplaced'];
+  return [estimatedLevel(skill) ? 'estimated' : 'new', placementLabel(skill)];
 }
 
 function skillNode(skill, target, focused, due, onSelect) {
@@ -29,7 +28,7 @@ function skillNode(skill, target, focused, due, onSelect) {
   node.setAttribute('aria-controls', 'skill-details');
   if (status) meta.append(el('span', 'node-status', status));
   if (skill.level) meta.append(el('span', 'node-level', skill.level + '/5'));
-  else if (focused || due) meta.append(el('span', 'sr-only', placementLabel(skill)));
+  else if (focused || due) meta.append(el('span', 'node-level', placementLabel(skill)));
   return append(node, el('strong', '', skill.title), meta);
 }
 
@@ -115,12 +114,15 @@ export function skillMap(topic, send, showTurn) {
     const count = skills.length >= 4 ? 5 : 4;
     append(header, progress(100 * lesson.diagnosticIndex / count, 'Diagnostic progress'),
       el('b', '', lesson.diagnosticIndex + ' of ' + count + ' answered'));
-    return append(panel, el('p', 'map-intro muted', 'Your starting levels appear once you finish the diagnostic.'));
+    return append(panel, el('p', 'map-intro muted', 'Your first estimates appear once you finish the diagnostic. It samples a few skills, so the rest will show as not checked yet.'));
   }
   const focus = pending?.skill ?? lesson.focus;
-  const score = skills.reduce((total, item) => total + Math.min(target, item.level), 0);
-  const percent = Math.round(100 * score / (skills.length * target));
-  append(header, progress(percent, 'Confirmed progress toward target'), el('b', '', percent + '% confirmed'));
+  const { percent, ...counts } = mapEvidence(lesson);
+  if (percent === null) {
+    const labels = [['confirmed', 'confirmed'], ['estimated', 'estimated'], ['unclear', 'not clear yet'], ['unchecked', 'not checked yet']];
+    header.append(el('p', 'map-counts', labels.filter(([key]) => counts[key])
+      .map(([key, label]) => (counts[key] + ' ' + label).replaceAll(' ', '\u00a0')).join(' · ')));
+  } else append(header, progress(percent, 'Confirmed progress toward target'), el('b', '', percent + '% confirmed'));
   const graph = el('div', 'graph');
   const nodes = new Map();
   const selected = el('div', 'selected-skill');
@@ -164,7 +166,12 @@ export function skillMap(topic, send, showTurn) {
       }
       selected.append(links);
     }
-    if (skill.credit.length && skill.level < target) {
+    const estimate = estimatedLevel(skill);
+    if (estimate) {
+      const checks = checksToConfirm(skill);
+      selected.append(el('p', 'small muted', 'An estimate from your answers so far, close to “' + levels[estimate] + '”. ' +
+        checks + ' more independent ' + (checks === 1 ? 'check' : 'checks') + ' at this level to confirm.'));
+    } else if (skill.credit.length && skill.level < target) {
       const earned = skill.credit.length;
       const remaining = [];
       if (earned < 2) remaining.push('another independent check');

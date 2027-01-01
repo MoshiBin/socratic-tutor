@@ -17,6 +17,7 @@ const files = new Map([
   ['/app.js', ['public/app.js', 'text/javascript']],
   ['/visual.js', ['public/visual.js', 'text/javascript']],
   ['/visual.css', ['public/visual.css', 'text/css']],
+  ['/evidence.js', ['public/evidence.js', 'text/javascript']],
   ['/map.js', ['public/map.js', 'text/javascript']],
   ['/map.css', ['public/map.css', 'text/css']],
   ['/workspace.js', ['public/workspace.js', 'text/javascript']],

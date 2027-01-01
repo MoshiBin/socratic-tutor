@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { curriculumSchema, evaluationSchema, placementEvaluationSchema, questionSchema } from './contracts.js';
 import { callAgent } from './providers.js';
 import { demoAgent, demoTitle } from './demo.js';
+import { estimatedLevel, mapEvidence } from '../public/evidence.js';
 
 const upstream = readFileSync(new URL('../vendor/jane-street/SKILL.md', import.meta.url), 'utf8');
 const rules = `${upstream}
@@ -149,6 +150,8 @@ function revisit(skill) {
   skill.dueTurn = null;
   skill.interval = 0;
   delete skill.probeLevel;
+  delete skill.estimate;
+  delete skill.shown;
 }
 
 function confirmedLevel(checks) {
@@ -183,14 +186,30 @@ function finishPlacement(lesson, now) {
 
 export function placementSummary(lesson) {
   const focus = findSkill(lesson, lesson.focus);
-  const placed = lesson.skills.filter(skill => skill.level > 0);
-  const summary = placed.length
-    ? 'Confirmed so far — ' + placed.map(skill => skill.title + ' (' + skill.level + '/5)').join(', ') + '.'
-    : 'I need more evidence to confirm your starting levels.';
+  const reading = skill => skill.level || estimatedLevel(skill);
+  const list = (label, skills) => skills.length
+    ? label + ' — ' + skills.map(skill => skill.title + ' (' + reading(skill) + '/5)').join(', ') + '.' : '';
+  const shown = lesson.skills.filter(skill => skill.shown && reading(skill))
+    .sort((a, b) => reading(b) - reading(a)).slice(0, 2).map(skill => skill.shown);
+  const { confirmed, estimated, unchecked } = mapEvidence(lesson);
+  const summary = [
+    shown.length ? 'From your answers — ' + shown.join(' ') : '',
+    list('Confirmed', lesson.skills.filter(skill => skill.level)),
+    list('Estimated, to confirm as you practice', lesson.skills.filter(estimatedLevel)),
+    confirmed || estimated ? '' : 'These few questions didn’t settle your starting levels. Practice will fill them in.',
+    unchecked ? 'Not checked yet — ' + unchecked + (unchecked === 1 ? ' skill.' : ' skills.') : ''
+  ].filter(Boolean).join(' ');
   const next = focus.level === 4 && lesson.target === 5
     ? 'Next, try explaining an edge case to demonstrate level 5.'
     : 'I suggest starting with ' + focus.title + '.';
   return summary + ' ' + next + ' You can choose another skill on the map.';
+}
+
+// The latest unaided answer sets a skill's estimate. Remarks in other answers count only until then.
+function recordEstimate(skill, level, evidence) {
+  skill.estimate = level;
+  if (level) skill.shown = evidence.trim();
+  else delete skill.shown;
 }
 
 function finishAssessment(lesson, now) {
@@ -247,10 +266,22 @@ export function applyAnswer(lesson, evaluation, now = Date.now()) {
         const related = findSkill(lesson, note.skill);
         if (!related || related === skill || related.level || !note.evidence.trim()) continue;
         related.probeLevel = Math.max(related.probeLevel ?? 0, note.demonstratedLevel);
+        if (!related.checks && note.demonstratedLevel > (related.estimate ?? 0)) {
+          recordEstimate(related, note.demonstratedLevel, note.evidence);
+        }
       }
       if (clean || evaluation.verdict === 'partial') {
         skill.probeLevel = Math.max(skill.probeLevel ?? 0, clean ? evidence.level : Math.min(3, evidence.level));
       }
+    }
+  }
+
+  if (!question.assisted) {
+    const level = evidence.level ?? question.level;
+    if (clean) recordEstimate(skill, level, evaluation.evidence);
+    else if (!passed) {
+      const partial = evaluation.verdict === 'partial' && evaluation.independent;
+      recordEstimate(skill, partial ? Math.min(3, level) : 0, evaluation.evidence);
     }
   }
 

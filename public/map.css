@@ -14,6 +14,7 @@
 }
 .map-header h2 { font: 500 2rem/1.1 Georgia, 'Times New Roman', serif; letter-spacing: -.04em; color: var(--ink); }
 .map-target { margin-top: 4px; }
+.map-counts { max-width: 60%; margin-top: 12px; font-weight: 650; }
 .map-header progress { width: min(42%, 170px); height: 6px; margin: 14px 0 5px; background: #cfdfd6; }
 .map-header progress::-webkit-progress-bar { background: #cfdfd6; }
 .map-header progress::-webkit-progress-value { border-radius: 6px; }
@@ -66,8 +67,12 @@
   border: 1.5px solid #bc762d;
   background: linear-gradient(to right, #d99442 50%, transparent 50%);
 }
+.skill-node[data-state=estimated] .node-status::before {
+  border: 1.5px solid currentColor;
+  background: linear-gradient(to right, currentColor 50%, transparent 50%);
+}
 .skill-node[data-state=complete] { background: #e1f4e9; border-color: #b0dac6; }
-.skill-node:is([data-state=complete], [data-state=started], [data-state=focus]) .node-meta { color: var(--teal); }
+.skill-node:is([data-state=complete], [data-state=started], [data-state=estimated], [data-state=focus]) .node-meta { color: var(--teal); }
 .skill-node[data-state=complete] .node-status::before {
   width: 9px;
   height: 5px;

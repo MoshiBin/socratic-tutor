@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyAnswer, createLesson, diagnosticLead, planQuestion, reviewsDue, teach } from '../src/learning.js';
+import { applyAnswer, createLesson, diagnosticLead, placementSummary, planQuestion, reviewsDue, teach } from '../src/learning.js';
+import { checksToConfirm, estimatedLevel, mapEvidence } from '../public/evidence.js';
 import { openStore } from '../src/store.js';
 import { questionSchema, conforms } from '../src/contracts.js';
 
@@ -82,6 +83,40 @@ test('placement credits demonstrated reasoning beyond prompt difficulty and adap
   assert.equal(lesson.pending.level, 4);
   applyAnswer(lesson, strong, now);
   assert.equal(lesson.skills[1].level, 4);
+});
+
+test('one answer gives an estimate, a miss clears it, and neither counts as progress', () => {
+  const lesson = createLesson('Lines', 4, broad);
+  const answer = (verdict, demonstratedLevel, extra) => {
+    lesson.pending = { ...planQuestion(lesson, now), question: 'Scenario ' + lesson.attempts };
+    applyAnswer(lesson, { ...grade, verdict, demonstratedLevel, evidence: verdict + ' evidence.', ...extra }, now);
+  };
+  answer('correct', 4, { relatedEvidence: [{ skill: 5, demonstratedLevel: 2, evidence: 'Mentioned a forecast.' }] });
+  answer('partial', 4);
+  answer('incorrect', 0);
+  answer('incorrect', 0);
+  assert.deepEqual(lesson.skills.map(estimatedLevel), [4, 3, 0, 0, 2]);
+  assert.deepEqual(lesson.skills.map(skill => skill.level), [0, 0, 0, 0, 0]);
+  assert.equal(checksToConfirm(lesson.skills[0]), 1);
+  assert.equal(checksToConfirm(lesson.skills[1]), 2);
+  assert.deepEqual(mapEvidence(lesson), { confirmed: 0, estimated: 3, unclear: 2, unchecked: 0, percent: null });
+  const summary = placementSummary(lesson);
+  assert.match(summary, /^From your answers — correct evidence\. partial evidence\. Estimated/);
+  assert.match(summary, /Coordinates \(4\/5\), Slope \(3\/5\), Projection \(2\/5\)/);
+  answer('incorrect', 0);
+  assert.equal(estimatedLevel(lesson.skills[0]), 0);
+  assert.equal(lesson.phase, 'placement');
+});
+
+test('the percentage waits for a level on every skill, and older lessons keep their estimates', () => {
+  const lesson = createLesson('Lines', 4, broad);
+  assert.deepEqual(mapEvidence(lesson), { confirmed: 0, estimated: 0, unclear: 0, unchecked: 5, percent: null });
+  assert.match(placementSummary(lesson), /^These few questions didn’t settle.*Not checked yet — 5 skills\./);
+  lesson.skills[1].probeLevel = 3;
+  assert.equal(estimatedLevel(lesson.skills[1]), 3);
+  for (const skill of lesson.skills) skill.level = 2;
+  assert.equal(mapEvidence(lesson).percent, 50);
+  assert.equal(mapEvidence(lesson).estimated, 0);
 });
 
 test('an easy prompt alone cannot confer mastery and complete placement leads into the final', () => {

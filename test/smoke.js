@@ -183,6 +183,8 @@ try {
     }
     await page.getByRole('heading', { name: 'Linear foundations' }).waitFor();
     const graph = page.locator('.graph');
+    assert.match(await page.locator('.map-counts').textContent(), /^4\snot\sclear\syet$/);
+    assert.equal(await page.locator('.map-header progress').count(), 0);
     assert.equal(await graph.locator('.skill-node').count(), 4);
     await graph.getByRole('button', { name: /Build a linear model/ }).click();
     assert.equal(await page.locator('.parents button').count(), 2);

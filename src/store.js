@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { diagnosticLead, reviewsDue } from './learning.js';
 import { emptyProfile } from './profile.js';
+import { mapEvidence } from '../public/evidence.js';
 
 const parse = JSON.parse;
 const stringify = JSON.stringify;
@@ -131,12 +132,12 @@ export function openStore(path) {
           });
         }
       }
-      const progress = lesson.skills.reduce((sum, skill) => sum + Math.min(lesson.target, skill.level), 0);
+      const { percent, unchecked } = mapEvidence(lesson);
       return {
         id: row.id, title: row.title, provider: row.provider, phase: lesson.phase,
         currentSkill: current?.title ?? null, question: lesson.pending?.question ?? null,
         attempts: lesson.attempts, target: lesson.target, revision: row.revision,
-        progress: Math.round(100 * progress / (lesson.target * lesson.skills.length)),
+        progress: percent, checked: lesson.skills.length - unchecked,
         skills: lesson.skills.length, due: reviewsDue(lesson).length, updated: row.updated
       };
     });

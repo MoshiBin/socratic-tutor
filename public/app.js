@@ -175,13 +175,15 @@ function recommendations(items) {
 function topicCard(item) {
   const card = link('', '#' + item.id, 'panel topic-card');
   const diagnostic = item.phase === 'diagnostic';
-  const state = diagnostic ? item.attempts + ' answered' : item.progress + '% to target';
+  const state = diagnostic ? item.attempts + ' answered' :
+    item.progress === null ? item.checked + ' of ' + item.skills + ' skills checked' : item.progress + '% to target';
   const diagnosticProgress = 100 * item.attempts / (item.skills >= 4 ? 5 : 4);
   append(card, append(el('div', 'spread small'), el('span', 'tag', phases[item.phase]), el('span', 'muted', providers[item.provider])),
     el('h3', '', item.title), el('p', 'muted', item.phase === 'diagnostic' ? 'Finding your starting level' : item.currentSkill),
-    diagnostic ? progress(diagnosticProgress, 'Diagnostic progress') : progress(item.progress, 'Progress toward target'),
+    diagnostic ? progress(diagnosticProgress, 'Diagnostic progress') :
+      item.progress !== null && progress(item.progress, 'Progress toward target'),
     append(el('div', 'spread small'), el('span', '', state),
-      item.due ? el('b', 'due', item.due + ' due') : el('span', '', item.skills + ' skills')),
+      item.due ? el('b', 'due', item.due + ' due') : item.progress !== null && el('span', '', item.skills + ' skills')),
     el('span', 'small muted', asDate(item.updated)));
   return card;
 }
