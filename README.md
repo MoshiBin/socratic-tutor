@@ -82,6 +82,12 @@ Then restart the tutor with `systemctl --user restart socratic-tutor`, or stop i
 
 Lessons and the learning profile live in `.data/`, which Git ignores. Stop the tutor before copying that directory to a backup or another machine, so that the copy is consistent.
 
+## Develop with Cauldron
+
+In Cauldron, open the project picker and add the absolute path to this checkout. Choose **socratic-tutor**, describe a feature in **New outcome**, then select **Plan outcome**. Review the proposed approaches and build the ones you want to compare.
+
+Each path installs its own dependencies and runs `npm test`. **Start preview** launches the tutor on a separate port with a fresh database in that path’s `.data/preview.sqlite`. Use **Open offline demo** to compare versions without signing in. Merging a path updates the checked-out branch. Restart the regular tutor separately when you want to run the merged version.
+
 ## Try a lesson
 
 1. Drag the slope slider on the new-topic page. Choose **Open offline demo** to try Linear functions with numeric answers and coordinate pairs.

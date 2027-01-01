@@ -1,0 +1,7 @@
+{
+  "setup": "npm ci --prefer-offline --no-audit --no-fund",
+  "checks": [
+    { "name": "Tests", "command": "npm test" }
+  ],
+  "preview": "TUTOR_PORT=$PORT TUTOR_DB=.data/preview.sqlite npm start"
+}
